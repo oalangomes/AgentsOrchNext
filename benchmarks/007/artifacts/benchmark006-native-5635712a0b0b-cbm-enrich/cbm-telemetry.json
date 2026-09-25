@@ -1,0 +1,2410 @@
+{
+  "benchmark": "007-codebase-memory-external-code-intelligence-v1",
+  "codebase_memory": {
+    "allowed_root": "/tmp/tmp.AJsooHOpz2/neurotrack",
+    "binary": "/home/alangomes/.local/bin/codebase-memory-mcp",
+    "cache_dir": "/tmp/tmp.AJsooHOpz2/cbm-cache",
+    "index_duration_ms": 7283,
+    "index_result": {
+      "adr_hint": "Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.",
+      "adr_present": false,
+      "artifact_present": false,
+      "edges": 25855,
+      "excluded": {
+        "count": 1,
+        "dirs": [
+          ".vscode"
+        ],
+        "truncated": false
+      },
+      "expected_edges": 25855,
+      "expected_nodes": 9691,
+      "logfile": "/tmp/tmp.AJsooHOpz2/cbm-cache/logs/tmp-tmp.AJsooHOpz2-neurotrack-1790302651.log",
+      "nodes": 9691,
+      "not_indexed_files": {
+        "count": 85,
+        "files": [
+          {
+            "path": ".env.test",
+            "reason": "gitignore"
+          },
+          {
+            "path": "reports/mutation/mutation.html",
+            "reason": "gitignore"
+          },
+          {
+            "path": "docs/assets/diagrams/C4_Code_Summary_Export.svg",
+            "reason": "ignored-suffix"
+          },
+          {
+            "path": "docs/assets/diagrams/C4_Code_Tasks_Subtask_Delete.svg",
+            "reason": "ignored-suffix"
+          },
+          {
+            "path": "docs/assets/diagrams/C4_Code_User_Profile_Preferences_Security.svg",
+            "reason": "ignored-suffix"
+          }
+        ],
+        "note": "Excluded by design (gitignore/.cbmignore/skip-lists); examples only — full list in 'logfile'.",
+        "truncated": true
+      },
+      "not_indexed_files_count": 85,
+      "parse_partial": {
+        "count": 1,
+        "files": [
+          {
+            "error_ranges": "143-143",
+            "path": ".env.example"
+          }
+        ],
+        "note": "Indexed, but constructs in these line ranges may be missing (best-effort signal); examples only — full list via index_status or 'logfile'.",
+        "truncated": false
+      },
+      "parse_partial_count": 1,
+      "parse_unusable_count": 0,
+      "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+      "skipped_count": 0,
+      "status": "indexed"
+    },
+    "index_stderr_tail": [],
+    "index_tool_calls": [
+      {
+        "arguments": {
+          "mode": "full",
+          "repo_path": "/tmp/tmp.AJsooHOpz2/neurotrack"
+        },
+        "duration_ms": 3586,
+        "is_error": false,
+        "tool": "index_repository"
+      }
+    ],
+    "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+    "version": "codebase-memory-mcp 0.11.0"
+  },
+  "runtime_backend": {
+    "arm": "enrich",
+    "backend": "codebase-memory",
+    "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+    "searches": [
+      {
+        "arm": "enrich",
+        "candidate_pool_changed_by_enrichment": false,
+        "candidate_pool_source": "bm25-search_graph",
+        "candidates_returned": 26,
+        "duplicate_nodes_collapsed": 46,
+        "duration_ms": 4065,
+        "enrich_limit": 16,
+        "enriched_symbols": 16,
+        "enrichment_errors": [],
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 42,
+        "outline_calls": 11,
+        "output_truncated": true,
+        "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+        "queries": [
+          {
+            "format": "json",
+            "limit": 104,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "query": "get_medication_history existing services Which existing be reused Which existing services data-access shortcut medication history"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.billing.services.planService.findExistingPlan",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/billing/services/planService.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.ai.services.recommendationApplyService.existingOperationResult",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/ai/services/recommendationApplyService.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.agents.legacy.issue-consumer.backupExistingContext",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "agents/legacy/issue-consumer.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.agents.legacy.issue-creator.backupExistingContext",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "agents/legacy/issue-creator.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.scripts.update-postman-collection.collectExistingRequests",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "scripts/update-postman-collection.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.dailyEntries.services.dailyEntryService.updateEntry",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/dailyEntries/services/dailyEntryService.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.auth.services.sessionService.blacklistAccessToken",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/auth/services/sessionService.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.habit.services.habitService.ensureTherapyAccess",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/habit/services/habitService.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.dailyEntries.services.dailyEntryService.ensureTherapyAccess",
+            "source_mode": "full"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.medication.services.medicationService.createMedication",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/medication/services/medicationService.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.medication.services.medicationService.updateMedication",
+            "source_mode": "full"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.medication.services.medicationService.deleteMedication",
+            "source_mode": "full"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.auth.services.sessionService.buildAccessBlacklistKey",
+            "source_mode": "full"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.auth.services.sessionService.isAccessTokenBlacklisted",
+            "source_mode": "full"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.billing.services.therapyInvitationService.enforceTherapyFieldAccess",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/billing/services/therapyInvitationService.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.medication.services.medicationInsightService.generateMedicationInsights",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/medication/services/medicationInsightService.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          }
+        ],
+        "raw_nodes_considered": 104,
+        "raw_nodes_observed": 104,
+        "raw_nodes_without_source": 10,
+        "snippet_calls": 16
+      },
+      {
+        "arm": "enrich",
+        "candidate_pool_changed_by_enrichment": false,
+        "candidate_pool_source": "bm25-search_graph",
+        "candidates_returned": 2,
+        "duplicate_nodes_collapsed": 3,
+        "duration_ms": 330,
+        "enrich_limit": 16,
+        "enriched_symbols": 16,
+        "enrichment_errors": [],
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 2,
+        "outline_calls": 9,
+        "output_truncated": false,
+        "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+        "queries": [
+          {
+            "format": "json",
+            "limit": 56,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "query": "get_medication_history cover authorization relevant limits existing tests patterns cover Which existing medication history"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.agents.legacy.issue-consumer.backupExistingContext",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "agents/legacy/issue-consumer.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.agents.legacy.issue-creator.backupExistingContext",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "agents/legacy/issue-creator.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.scripts.update-postman-collection.collectExistingRequests",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "scripts/update-postman-collection.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.billing.services.planService.findExistingPlan",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/billing/services/planService.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.ai.services.recommendationApplyService.existingOperationResult",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/ai/services/recommendationApplyService.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.ai.services.llmService.pickRelevantHeaders",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/ai/services/llmService.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.scripts.agent-context-pack.applyLimits",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "scripts/agent-context-pack.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.challenge.controllers.challengeController.history",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/challenge/controllers/challengeController.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.health.services.healthService.getLimits",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/health/services/healthService.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.billing.services.planService.extractPlanLimits",
+            "source_mode": "full"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.billing.services.planService.getPlanLimits",
+            "source_mode": "full"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.billing.services.planService.assertUsageWithinLimits",
+            "source_mode": "full"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "__route__GET__/history",
+            "source_mode": "full"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "__route__DELETE__/history/{}",
+            "source_mode": "full"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "__route__GET__/challenge/history",
+            "source_mode": "full"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "__route__ANY__/notifications/history",
+            "source_mode": "full"
+          }
+        ],
+        "raw_nodes_considered": 56,
+        "raw_nodes_observed": 56,
+        "raw_nodes_without_source": 10,
+        "snippet_calls": 16
+      },
+      {
+        "arm": "enrich",
+        "candidate_pool_changed_by_enrichment": false,
+        "candidate_pool_source": "bm25-search_graph",
+        "candidates_returned": 34,
+        "duplicate_nodes_collapsed": 71,
+        "duration_ms": 394,
+        "enrich_limit": 16,
+        "enriched_symbols": 16,
+        "enrichment_errors": [],
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 46,
+        "outline_calls": 11,
+        "output_truncated": true,
+        "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+        "queries": [
+          {
+            "format": "json",
+            "limit": 136,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "query": "get_medication_history existing services Which existing be reused Which existing services data-access shortcut medication history"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.billing.services.planService.findExistingPlan",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/billing/services/planService.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.ai.services.recommendationApplyService.existingOperationResult",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/ai/services/recommendationApplyService.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.agents.legacy.issue-consumer.backupExistingContext",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "agents/legacy/issue-consumer.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.agents.legacy.issue-creator.backupExistingContext",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "agents/legacy/issue-creator.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.scripts.update-postman-collection.collectExistingRequests",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "scripts/update-postman-collection.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.dailyEntries.services.dailyEntryService.updateEntry",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/dailyEntries/services/dailyEntryService.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.auth.services.sessionService.blacklistAccessToken",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/auth/services/sessionService.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.habit.services.habitService.ensureTherapyAccess",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/habit/services/habitService.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.dailyEntries.services.dailyEntryService.ensureTherapyAccess",
+            "source_mode": "full"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.medication.services.medicationService.createMedication",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/medication/services/medicationService.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.medication.services.medicationService.updateMedication",
+            "source_mode": "full"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.medication.services.medicationService.deleteMedication",
+            "source_mode": "full"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.auth.services.sessionService.buildAccessBlacklistKey",
+            "source_mode": "full"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.auth.services.sessionService.isAccessTokenBlacklisted",
+            "source_mode": "full"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.billing.services.therapyInvitationService.enforceTherapyFieldAccess",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/billing/services/therapyInvitationService.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.medication.services.medicationInsightService.generateMedicationInsights",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/medication/services/medicationInsightService.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          }
+        ],
+        "raw_nodes_considered": 136,
+        "raw_nodes_observed": 136,
+        "raw_nodes_without_source": 10,
+        "snippet_calls": 16
+      },
+      {
+        "arm": "enrich",
+        "candidate_pool_changed_by_enrichment": false,
+        "candidate_pool_source": "bm25-search_graph",
+        "candidates_returned": 1,
+        "duplicate_nodes_collapsed": 1,
+        "duration_ms": 353,
+        "enrich_limit": 16,
+        "enriched_symbols": 16,
+        "enrichment_errors": [],
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 1,
+        "outline_calls": 9,
+        "output_truncated": false,
+        "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+        "queries": [
+          {
+            "format": "json",
+            "limit": 24,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "query": "get_medication_history cover authorization relevant limits existing tests patterns cover Which existing medication history"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.agents.legacy.issue-consumer.backupExistingContext",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "agents/legacy/issue-consumer.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.agents.legacy.issue-creator.backupExistingContext",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "agents/legacy/issue-creator.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.scripts.update-postman-collection.collectExistingRequests",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "scripts/update-postman-collection.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.billing.services.planService.findExistingPlan",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/billing/services/planService.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.ai.services.recommendationApplyService.existingOperationResult",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/ai/services/recommendationApplyService.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.ai.services.llmService.pickRelevantHeaders",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/ai/services/llmService.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.scripts.agent-context-pack.applyLimits",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "scripts/agent-context-pack.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.challenge.controllers.challengeController.history",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/challenge/controllers/challengeController.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.health.services.healthService.getLimits",
+            "source_mode": "full"
+          },
+          {
+            "file_path": "src/modules/health/services/healthService.js",
+            "format": "json",
+            "limit": 100,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.billing.services.planService.extractPlanLimits",
+            "source_mode": "full"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.billing.services.planService.getPlanLimits",
+            "source_mode": "full"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.billing.services.planService.assertUsageWithinLimits",
+            "source_mode": "full"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "__route__GET__/history",
+            "source_mode": "full"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "__route__DELETE__/history/{}",
+            "source_mode": "full"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "__route__GET__/challenge/history",
+            "source_mode": "full"
+          },
+          {
+            "format": "json",
+            "include_neighbors": true,
+            "max_lines": 80,
+            "max_output_tokens": 2500,
+            "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+            "qualified_name": "__route__ANY__/notifications/history",
+            "source_mode": "full"
+          }
+        ],
+        "raw_nodes_considered": 24,
+        "raw_nodes_observed": 24,
+        "raw_nodes_without_source": 10,
+        "snippet_calls": 16
+      }
+    ],
+    "tool_calls": [
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 104,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "query": "get_medication_history existing services Which existing be reused Which existing services data-access shortcut medication history"
+        },
+        "duration_ms": 33,
+        "is_error": false,
+        "tool": "search_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.billing.services.planService.findExistingPlan",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/billing/services/planService.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.ai.services.recommendationApplyService.existingOperationResult",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/ai/services/recommendationApplyService.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.agents.legacy.issue-consumer.backupExistingContext",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "agents/legacy/issue-consumer.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.agents.legacy.issue-creator.backupExistingContext",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "agents/legacy/issue-creator.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 11,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.scripts.update-postman-collection.collectExistingRequests",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "scripts/update-postman-collection.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.dailyEntries.services.dailyEntryService.updateEntry",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/dailyEntries/services/dailyEntryService.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.auth.services.sessionService.blacklistAccessToken",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/auth/services/sessionService.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.habit.services.habitService.ensureTherapyAccess",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/habit/services/habitService.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.dailyEntries.services.dailyEntryService.ensureTherapyAccess",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.medication.services.medicationService.createMedication",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/medication/services/medicationService.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.medication.services.medicationService.updateMedication",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.medication.services.medicationService.deleteMedication",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.auth.services.sessionService.buildAccessBlacklistKey",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.auth.services.sessionService.isAccessTokenBlacklisted",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.billing.services.therapyInvitationService.enforceTherapyFieldAccess",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/billing/services/therapyInvitationService.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.medication.services.medicationInsightService.generateMedicationInsights",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/medication/services/medicationInsightService.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 56,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "query": "get_medication_history cover authorization relevant limits existing tests patterns cover Which existing medication history"
+        },
+        "duration_ms": 23,
+        "is_error": false,
+        "tool": "search_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.agents.legacy.issue-consumer.backupExistingContext",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "agents/legacy/issue-consumer.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.agents.legacy.issue-creator.backupExistingContext",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "agents/legacy/issue-creator.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 11,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.scripts.update-postman-collection.collectExistingRequests",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "scripts/update-postman-collection.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.billing.services.planService.findExistingPlan",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/billing/services/planService.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.ai.services.recommendationApplyService.existingOperationResult",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/ai/services/recommendationApplyService.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.ai.services.llmService.pickRelevantHeaders",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/ai/services/llmService.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.scripts.agent-context-pack.applyLimits",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "scripts/agent-context-pack.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.challenge.controllers.challengeController.history",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/challenge/controllers/challengeController.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 11,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.health.services.healthService.getLimits",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/health/services/healthService.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.billing.services.planService.extractPlanLimits",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.billing.services.planService.getPlanLimits",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.billing.services.planService.assertUsageWithinLimits",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "__route__GET__/history",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "__route__DELETE__/history/{}",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "__route__GET__/challenge/history",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "__route__ANY__/notifications/history",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 136,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "query": "get_medication_history existing services Which existing be reused Which existing services data-access shortcut medication history"
+        },
+        "duration_ms": 22,
+        "is_error": false,
+        "tool": "search_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.billing.services.planService.findExistingPlan",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/billing/services/planService.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.ai.services.recommendationApplyService.existingOperationResult",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/ai/services/recommendationApplyService.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.agents.legacy.issue-consumer.backupExistingContext",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "agents/legacy/issue-consumer.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.agents.legacy.issue-creator.backupExistingContext",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "agents/legacy/issue-creator.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.scripts.update-postman-collection.collectExistingRequests",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "scripts/update-postman-collection.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.dailyEntries.services.dailyEntryService.updateEntry",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/dailyEntries/services/dailyEntryService.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 13,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.auth.services.sessionService.blacklistAccessToken",
+          "source_mode": "full"
+        },
+        "duration_ms": 13,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/auth/services/sessionService.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 13,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.habit.services.habitService.ensureTherapyAccess",
+          "source_mode": "full"
+        },
+        "duration_ms": 13,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/habit/services/habitService.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.dailyEntries.services.dailyEntryService.ensureTherapyAccess",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.medication.services.medicationService.createMedication",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/medication/services/medicationService.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.medication.services.medicationService.updateMedication",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.medication.services.medicationService.deleteMedication",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.auth.services.sessionService.buildAccessBlacklistKey",
+          "source_mode": "full"
+        },
+        "duration_ms": 14,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.auth.services.sessionService.isAccessTokenBlacklisted",
+          "source_mode": "full"
+        },
+        "duration_ms": 13,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.billing.services.therapyInvitationService.enforceTherapyFieldAccess",
+          "source_mode": "full"
+        },
+        "duration_ms": 13,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/billing/services/therapyInvitationService.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.medication.services.medicationInsightService.generateMedicationInsights",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/medication/services/medicationInsightService.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 24,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "query": "get_medication_history cover authorization relevant limits existing tests patterns cover Which existing medication history"
+        },
+        "duration_ms": 34,
+        "is_error": false,
+        "tool": "search_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.agents.legacy.issue-consumer.backupExistingContext",
+          "source_mode": "full"
+        },
+        "duration_ms": 13,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "agents/legacy/issue-consumer.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.agents.legacy.issue-creator.backupExistingContext",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "agents/legacy/issue-creator.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.scripts.update-postman-collection.collectExistingRequests",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "scripts/update-postman-collection.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 13,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.billing.services.planService.findExistingPlan",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/billing/services/planService.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.ai.services.recommendationApplyService.existingOperationResult",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/ai/services/recommendationApplyService.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.ai.services.llmService.pickRelevantHeaders",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/ai/services/llmService.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.scripts.agent-context-pack.applyLimits",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "scripts/agent-context-pack.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.challenge.controllers.challengeController.history",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/challenge/controllers/challengeController.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.health.services.healthService.getLimits",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "file_path": "src/modules/health/services/healthService.js",
+          "format": "json",
+          "limit": 100,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_file_outline"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.billing.services.planService.extractPlanLimits",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.billing.services.planService.getPlanLimits",
+          "source_mode": "full"
+        },
+        "duration_ms": 13,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "tmp-tmp.AJsooHOpz2-neurotrack.src.modules.billing.services.planService.assertUsageWithinLimits",
+          "source_mode": "full"
+        },
+        "duration_ms": 13,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "__route__GET__/history",
+          "source_mode": "full"
+        },
+        "duration_ms": 13,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "__route__DELETE__/history/{}",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "__route__GET__/challenge/history",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "include_neighbors": true,
+          "max_lines": 80,
+          "max_output_tokens": 2500,
+          "project": "tmp-tmp.AJsooHOpz2-neurotrack",
+          "qualified_name": "__route__ANY__/notifications/history",
+          "source_mode": "full"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "get_code_snippet"
+      }
+    ]
+  },
+  "schema_version": 1
+}
