@@ -553,7 +553,7 @@ def extract_source_structure(
     )
 
 
-def _safe_rich_chunk_symbols(values: tuple[object, ...]) -> tuple[object, ...]:
+def _safe_rich_chunk_symbols(\n    values: tuple[_SymbolObservation, ...],\n) -> tuple[_SymbolObservation, ...]:
     """Fall back to line chunking when a rich extractor emits overlapping spans."""
 
     ordered = tuple(
