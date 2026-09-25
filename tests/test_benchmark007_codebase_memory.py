@@ -498,7 +498,7 @@ def test_search_code_arguments_prefer_exact_identifier_and_ranked_rows_only() ->
         "project": "repo-project",
         "pattern": (
             "get_medication_history|getMedicationHistory|"
-            "GetMedicationHistory|get\\-medication\\-history|"
+            "get\\-medication\\-history|"
             "[gG]et|[mM]edication|[hH]istory"
         ),
         "regex": True,
