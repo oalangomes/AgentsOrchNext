@@ -344,12 +344,14 @@ def test_sap_workflow_resolves_frozen_corpus_before_backends() -> None:
 
     assert corpus_step < ollama_step < solr_step
     assert "github_corpus_checkout" in workflow
-    assert 'runner_labels = ["agentsorchnext"] if plan["requirements"]["ollama"] else []' in workflow
+    assert "runner_labels = []" in workflow
     assert "required_labels_json: ${{ needs.preflight.outputs.runner_labels }}" in workflow
     assert workflow.count("benchmark_spec={plan['benchmark_spec']}") == 2
     assert workflow.count("github_corpus_checkout={str(plan['requirements'].get('github_corpus_checkout', False)).lower()}") == 2
     assert 'gh auth status --hostname github.com' in workflow
     assert 'echo "$CORPUS_ENV_VAR=$resolved" >> "$GITHUB_ENV"' in workflow
+    assert "/etc/resolv.conf" in workflow
+    assert "host.docker.internal:11434" in workflow
     assert 'credential.helper="!gh auth git-credential"' in workflow
     assert '"https://github.com/${CORPUS_REPOSITORY}.git"' in workflow
     assert 'gh repo clone "$CORPUS_REPOSITORY"' not in workflow
