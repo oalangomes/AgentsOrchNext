@@ -135,7 +135,7 @@ jobs:
               stream.write(f"solr_instances={plan['requirements'].get('solr_instances', 1)}\n")
               stream.write(f"benchmark_spec={plan['benchmark_spec']}\n")
               stream.write(f"github_corpus_checkout={str(plan['requirements'].get('github_corpus_checkout', False)).lower()}\n")
-              runner_labels = ["ollama"] if plan["requirements"]["ollama"] else []
+              runner_labels = ["agentsorchnext"] if plan["requirements"]["ollama"] else []
               stream.write(f"runner_labels={json.dumps(runner_labels, separators=(',', ':'))}\n")
           PY
 
