@@ -1,0 +1,878 @@
+{
+  "benchmark": "007-codebase-memory-external-code-intelligence-v1",
+  "codebase_memory": {
+    "allowed_root": "/tmp/tmp.OfUdmL8szn/neurotrack",
+    "binary": "/home/alangomes/.local/bin/codebase-memory-mcp",
+    "cache_dir": "/tmp/tmp.OfUdmL8szn/cbm-cache",
+    "index_duration_ms": 7225,
+    "index_result": {
+      "adr_hint": "Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.",
+      "adr_present": false,
+      "artifact_present": false,
+      "edges": 25832,
+      "excluded": {
+        "count": 1,
+        "dirs": [
+          ".vscode"
+        ],
+        "truncated": false
+      },
+      "expected_edges": 25832,
+      "expected_nodes": 9691,
+      "logfile": "/tmp/tmp.OfUdmL8szn/cbm-cache/logs/tmp-tmp.OfUdmL8szn-neurotrack-1790302144.log",
+      "nodes": 9691,
+      "not_indexed_files": {
+        "count": 85,
+        "files": [
+          {
+            "path": ".env.test",
+            "reason": "gitignore"
+          },
+          {
+            "path": "reports/mutation/mutation.html",
+            "reason": "gitignore"
+          },
+          {
+            "path": "docs/assets/diagrams/C4_Code_Summary_Export.svg",
+            "reason": "ignored-suffix"
+          },
+          {
+            "path": "docs/assets/diagrams/C4_Code_Tasks_Subtask_Delete.svg",
+            "reason": "ignored-suffix"
+          },
+          {
+            "path": "docs/assets/diagrams/C4_Code_User_Profile_Preferences_Security.svg",
+            "reason": "ignored-suffix"
+          }
+        ],
+        "note": "Excluded by design (gitignore/.cbmignore/skip-lists); examples only — full list in 'logfile'.",
+        "truncated": true
+      },
+      "not_indexed_files_count": 85,
+      "parse_partial": {
+        "count": 1,
+        "files": [
+          {
+            "error_ranges": "143-143",
+            "path": ".env.example"
+          }
+        ],
+        "note": "Indexed, but constructs in these line ranges may be missing (best-effort signal); examples only — full list via index_status or 'logfile'.",
+        "truncated": false
+      },
+      "parse_partial_count": 1,
+      "parse_unusable_count": 0,
+      "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+      "skipped_count": 0,
+      "status": "indexed"
+    },
+    "index_stderr_tail": [],
+    "index_tool_calls": [
+      {
+        "arguments": {
+          "mode": "full",
+          "repo_path": "/tmp/tmp.OfUdmL8szn/neurotrack"
+        },
+        "duration_ms": 3534,
+        "is_error": false,
+        "tool": "index_repository"
+      }
+    ],
+    "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+    "version": "codebase-memory-mcp 0.11.0"
+  },
+  "runtime_backend": {
+    "arm": "query_graph",
+    "backend": "codebase-memory",
+    "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+    "searches": [
+      {
+        "arm": "query_graph",
+        "candidates_returned": 26,
+        "duplicate_nodes_collapsed": 49,
+        "duration_ms": 11851,
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 37,
+        "output_truncated": true,
+        "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+        "queries": [
+          {
+            "format": "json",
+            "limit": 80,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "get_medication_history existing services Which existing be reused Which existing services data-access shortcut medication history"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 80,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 80,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 80,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 80,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 80,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.ai.services.promptService.getPromptHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 80,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.ai.services.promptService.getPromptHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 80,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.challenge.services.challengeService.getChallengeHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 80,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.challenge.services.challengeService.getChallengeHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+          }
+        ],
+        "query_graph_calls": 8,
+        "query_graph_depth": 2,
+        "query_graph_max_rows": 80,
+        "query_graph_seed_count": 4,
+        "query_graph_seed_qns": [
+          "tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory",
+          "tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory",
+          "tmp-tmp.OfUdmL8szn-neurotrack.src.modules.ai.services.promptService.getPromptHistory",
+          "tmp-tmp.OfUdmL8szn-neurotrack.src.modules.challenge.services.challengeService.getChallengeHistory"
+        ],
+        "raw_nodes_considered": 102,
+        "raw_nodes_observed": 102,
+        "raw_nodes_without_source": 10
+      },
+      {
+        "arm": "query_graph",
+        "candidates_returned": 0,
+        "duplicate_nodes_collapsed": 0,
+        "duration_ms": 8203,
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 0,
+        "output_truncated": false,
+        "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+        "queries": [
+          {
+            "format": "json",
+            "limit": 56,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "get_medication_history cover authorization relevant limits existing tests patterns cover Which existing medication history"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 56,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medication.tests.services.medicationInsightService.test.get' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 56"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 56,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medication.tests.services.medicationInsightService.test.get' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 56"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 56,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 56"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 56,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 56"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 56,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationReport.controllers.medicationReportController.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 56"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 56,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationReport.controllers.medicationReportController.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 56"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 56,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 56"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 56,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 56"
+          }
+        ],
+        "query_graph_calls": 8,
+        "query_graph_depth": 2,
+        "query_graph_max_rows": 56,
+        "query_graph_seed_count": 4,
+        "query_graph_seed_qns": [
+          "tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medication.tests.services.medicationInsightService.test.get",
+          "tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory",
+          "tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationReport.controllers.medicationReportController.getUsageHistory",
+          "tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory"
+        ],
+        "raw_nodes_considered": 56,
+        "raw_nodes_observed": 112,
+        "raw_nodes_without_source": 0
+      },
+      {
+        "arm": "query_graph",
+        "candidates_returned": 36,
+        "duplicate_nodes_collapsed": 49,
+        "duration_ms": 8163,
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 37,
+        "output_truncated": true,
+        "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+        "queries": [
+          {
+            "format": "json",
+            "limit": 80,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "get_medication_history existing services Which existing be reused Which existing services data-access shortcut medication history"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 80,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 80,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 80,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 80,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 80,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.ai.services.promptService.getPromptHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 80,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.ai.services.promptService.getPromptHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 80,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.challenge.services.challengeService.getChallengeHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 80,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.challenge.services.challengeService.getChallengeHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+          }
+        ],
+        "query_graph_calls": 8,
+        "query_graph_depth": 2,
+        "query_graph_max_rows": 80,
+        "query_graph_seed_count": 4,
+        "query_graph_seed_qns": [
+          "tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory",
+          "tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory",
+          "tmp-tmp.OfUdmL8szn-neurotrack.src.modules.ai.services.promptService.getPromptHistory",
+          "tmp-tmp.OfUdmL8szn-neurotrack.src.modules.challenge.services.challengeService.getChallengeHistory"
+        ],
+        "raw_nodes_considered": 102,
+        "raw_nodes_observed": 102,
+        "raw_nodes_without_source": 10
+      },
+      {
+        "arm": "query_graph",
+        "candidates_returned": 1,
+        "duplicate_nodes_collapsed": 0,
+        "duration_ms": 8267,
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 1,
+        "output_truncated": false,
+        "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+        "queries": [
+          {
+            "format": "json",
+            "limit": 24,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "get_medication_history cover authorization relevant limits existing tests patterns cover Which existing medication history"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 24,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.health.services.healthService.getLimits' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 24"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 24,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.health.services.healthService.getLimits' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 24"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 24,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.billing.services.planService.getPlanLimits' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 24"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 24,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.billing.services.planService.getPlanLimits' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 24"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 24,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = '__route__GET__/history' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 24"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 24,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = '__route__GET__/history' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 24"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 24,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = '__route__GET__/challenge/history' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 24"
+          },
+          {
+            "format": "json",
+            "max_output_tokens": 20000,
+            "max_rows": 24,
+            "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+            "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = '__route__GET__/challenge/history' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 24"
+          }
+        ],
+        "query_graph_calls": 8,
+        "query_graph_depth": 2,
+        "query_graph_max_rows": 24,
+        "query_graph_seed_count": 4,
+        "query_graph_seed_qns": [
+          "tmp-tmp.OfUdmL8szn-neurotrack.src.modules.health.services.healthService.getLimits",
+          "tmp-tmp.OfUdmL8szn-neurotrack.src.modules.billing.services.planService.getPlanLimits",
+          "__route__GET__/history",
+          "__route__GET__/challenge/history"
+        ],
+        "raw_nodes_considered": 24,
+        "raw_nodes_observed": 44,
+        "raw_nodes_without_source": 5
+      }
+    ],
+    "tool_calls": [
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 80,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "get_medication_history existing services Which existing be reused Which existing services data-access shortcut medication history"
+        },
+        "duration_ms": 30,
+        "is_error": false,
+        "tool": "search_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 80,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+        },
+        "duration_ms": 67,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 80,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+        },
+        "duration_ms": 2032,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 80,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+        },
+        "duration_ms": 32,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 80,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+        },
+        "duration_ms": 1985,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 80,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.ai.services.promptService.getPromptHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+        },
+        "duration_ms": 31,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 80,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.ai.services.promptService.getPromptHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+        },
+        "duration_ms": 1968,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 80,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.challenge.services.challengeService.getChallengeHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+        },
+        "duration_ms": 32,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 80,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.challenge.services.challengeService.getChallengeHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+        },
+        "duration_ms": 1975,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 56,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "get_medication_history cover authorization relevant limits existing tests patterns cover Which existing medication history"
+        },
+        "duration_ms": 21,
+        "is_error": false,
+        "tool": "search_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 56,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medication.tests.services.medicationInsightService.test.get' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 56"
+        },
+        "duration_ms": 36,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 56,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medication.tests.services.medicationInsightService.test.get' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 56"
+        },
+        "duration_ms": 1998,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 56,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 56"
+        },
+        "duration_ms": 32,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 56,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 56"
+        },
+        "duration_ms": 1998,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 56,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationReport.controllers.medicationReportController.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 56"
+        },
+        "duration_ms": 33,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 56,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationReport.controllers.medicationReportController.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 56"
+        },
+        "duration_ms": 2016,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 56,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 56"
+        },
+        "duration_ms": 33,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 56,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 56"
+        },
+        "duration_ms": 2032,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 80,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "get_medication_history existing services Which existing be reused Which existing services data-access shortcut medication history"
+        },
+        "duration_ms": 21,
+        "is_error": false,
+        "tool": "search_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 80,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+        },
+        "duration_ms": 30,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 80,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+        },
+        "duration_ms": 1997,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 80,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+        },
+        "duration_ms": 32,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 80,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+        },
+        "duration_ms": 2001,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 80,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.ai.services.promptService.getPromptHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+        },
+        "duration_ms": 32,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 80,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.ai.services.promptService.getPromptHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+        },
+        "duration_ms": 1998,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 80,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.challenge.services.challengeService.getChallengeHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+        },
+        "duration_ms": 32,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 80,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.challenge.services.challengeService.getChallengeHistory' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 80"
+        },
+        "duration_ms": 1995,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 24,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "get_medication_history cover authorization relevant limits existing tests patterns cover Which existing medication history"
+        },
+        "duration_ms": 19,
+        "is_error": false,
+        "tool": "search_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 24,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.health.services.healthService.getLimits' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 24"
+        },
+        "duration_ms": 31,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 24,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.health.services.healthService.getLimits' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 24"
+        },
+        "duration_ms": 2053,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 24,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.billing.services.planService.getPlanLimits' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 24"
+        },
+        "duration_ms": 34,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 24,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = 'tmp-tmp.OfUdmL8szn-neurotrack.src.modules.billing.services.planService.getPlanLimits' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 24"
+        },
+        "duration_ms": 2038,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 24,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = '__route__GET__/history' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 24"
+        },
+        "duration_ms": 32,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 24,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = '__route__GET__/history' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 24"
+        },
+        "duration_ms": 2032,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 24,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE a.qualified_name = '__route__GET__/challenge/history' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 24"
+        },
+        "duration_ms": 31,
+        "is_error": false,
+        "tool": "query_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "max_output_tokens": 20000,
+          "max_rows": 24,
+          "project": "tmp-tmp.OfUdmL8szn-neurotrack",
+          "query": "MATCH (a)-[:CALLS*1..2]->(b) WHERE b.qualified_name = '__route__GET__/challenge/history' RETURN a.qualified_name, a.file_path, a.start_line, b.qualified_name, b.file_path, b.start_line LIMIT 24"
+        },
+        "duration_ms": 1992,
+        "is_error": false,
+        "tool": "query_graph"
+      }
+    ]
+  },
+  "schema_version": 1
+}

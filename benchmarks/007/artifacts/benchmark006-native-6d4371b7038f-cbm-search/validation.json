@@ -1,0 +1,573 @@
+{
+  "benchmark": "007-codebase-memory-external-code-intelligence-v1",
+  "classification": "valid",
+  "methodology": {
+    "comparison_scope": "system-level",
+    "ground_truth_available_to_runtime": false,
+    "representation_difference": "Codebase Memory owns Tree-sitter/Hybrid-LSP graph indexing and does not consume AgentsOrch Projection v3; do not interpret this arm as a pure retrieval-engine ablation.",
+    "shared_controls": "Benchmark 006 frozen corpus, demand, ContextNeed fixture, candidate budget, Resolver/QueryPlan/follow-up/runtime harness"
+  },
+  "metrics": {
+    "codebase_memory": {
+      "index_duration_ms": 14389,
+      "index_tool_calls": 1,
+      "project": "tmp-tmp.w4R0UrdZgW-neurotrack",
+      "runtime_tool_calls": 4,
+      "searches": [
+        {
+          "candidates_returned": 26,
+          "duplicate_nodes_collapsed": 42,
+          "duration_ms": 6405,
+          "mode": "discovery",
+          "normalized_sources_before_cutoff": 27,
+          "output_truncated": true,
+          "project": "tmp-tmp.w4R0UrdZgW-neurotrack",
+          "queries": [
+            {
+              "format": "json",
+              "limit": 104,
+              "project": "tmp-tmp.w4R0UrdZgW-neurotrack",
+              "semantic_limit": 104,
+              "semantic_query": [
+                "get_medication_history",
+                "existing services",
+                "Which existing",
+                "be reused",
+                "Which existing services",
+                "data-access shortcut",
+                "medication",
+                "history"
+              ]
+            }
+          ],
+          "raw_nodes_considered": 71,
+          "raw_nodes_observed": 71,
+          "raw_nodes_without_source": 0
+        },
+        {
+          "candidates_returned": 14,
+          "duplicate_nodes_collapsed": 10,
+          "duration_ms": 106,
+          "mode": "discovery",
+          "normalized_sources_before_cutoff": 19,
+          "output_truncated": true,
+          "project": "tmp-tmp.w4R0UrdZgW-neurotrack",
+          "queries": [
+            {
+              "format": "json",
+              "limit": 56,
+              "project": "tmp-tmp.w4R0UrdZgW-neurotrack",
+              "semantic_limit": 56,
+              "semantic_query": [
+                "get_medication_history",
+                "cover authorization",
+                "relevant limits",
+                "existing tests",
+                "patterns cover",
+                "Which existing",
+                "medication",
+                "history"
+              ]
+            }
+          ],
+          "raw_nodes_considered": 56,
+          "raw_nodes_observed": 56,
+          "raw_nodes_without_source": 0
+        },
+        {
+          "candidates_returned": 26,
+          "duplicate_nodes_collapsed": 42,
+          "duration_ms": 133,
+          "mode": "discovery",
+          "normalized_sources_before_cutoff": 27,
+          "output_truncated": true,
+          "project": "tmp-tmp.w4R0UrdZgW-neurotrack",
+          "queries": [
+            {
+              "format": "json",
+              "limit": 104,
+              "project": "tmp-tmp.w4R0UrdZgW-neurotrack",
+              "semantic_limit": 104,
+              "semantic_query": [
+                "get_medication_history",
+                "existing services",
+                "Which existing",
+                "be reused",
+                "Which existing services",
+                "data-access shortcut",
+                "medication",
+                "history"
+              ]
+            }
+          ],
+          "raw_nodes_considered": 71,
+          "raw_nodes_observed": 71,
+          "raw_nodes_without_source": 0
+        },
+        {
+          "candidates_returned": 4,
+          "duplicate_nodes_collapsed": 1,
+          "duration_ms": 139,
+          "mode": "discovery",
+          "normalized_sources_before_cutoff": 7,
+          "output_truncated": true,
+          "project": "tmp-tmp.w4R0UrdZgW-neurotrack",
+          "queries": [
+            {
+              "format": "json",
+              "limit": 16,
+              "project": "tmp-tmp.w4R0UrdZgW-neurotrack",
+              "semantic_limit": 16,
+              "semantic_query": [
+                "get_medication_history",
+                "cover authorization",
+                "relevant limits",
+                "existing tests",
+                "patterns cover",
+                "Which existing",
+                "medication",
+                "history"
+              ]
+            }
+          ],
+          "raw_nodes_considered": 16,
+          "raw_nodes_observed": 16,
+          "raw_nodes_without_source": 0
+        }
+      ],
+      "version": "codebase-memory-mcp 0.11.0"
+    },
+    "false_coverage": {
+      "implementation": [],
+      "tests": []
+    },
+    "false_coverage_total": 0,
+    "ground_truth": [
+      {
+        "best_pre_cutoff": null,
+        "final_recovered": true,
+        "first_observed": {
+          "call_index": 0,
+          "candidate_id": "cbm_b0840d4068156cde18ae",
+          "mode": "discovery",
+          "need": "benchmark006-native-implementation",
+          "provider": "solr-knowledge",
+          "rank": 21,
+          "source": "src/modules/medicationUsage/services/medicationUsageHistoryService.js"
+        },
+        "initial_recovered": true,
+        "selected_as_evidence": false,
+        "source": "src/modules/medicationUsage/services/medicationUsageHistoryService.js"
+      },
+      {
+        "best_pre_cutoff": null,
+        "final_recovered": false,
+        "first_observed": null,
+        "initial_recovered": false,
+        "selected_as_evidence": false,
+        "source": "src/modules/medicationUsage/controllers/medicationUsageController.js"
+      },
+      {
+        "best_pre_cutoff": null,
+        "final_recovered": false,
+        "first_observed": null,
+        "initial_recovered": false,
+        "selected_as_evidence": false,
+        "source": "src/modules/medicationUsage/tests/medicationUsageHistoryService.test.js"
+      }
+    ],
+    "historical_arm_a": {
+      "false_coverage": 1,
+      "final_gt_recovery": "1/3",
+      "historical_recall_at_80": "1/3"
+    },
+    "native_final": {
+      "metric_name": "Final GT recovery after bounded follow-up",
+      "recovered": 1,
+      "sources": [
+        "src/modules/medicationUsage/services/medicationUsageHistoryService.js"
+      ],
+      "total": 3
+    },
+    "native_initial": {
+      "metric_name": "Initial GT recovery under frozen native retrieval budgets",
+      "recovered": 1,
+      "sources": [
+        "src/modules/medicationUsage/services/medicationUsageHistoryService.js"
+      ],
+      "total": 3
+    },
+    "outcome": {
+      "false_coverage": 0,
+      "implementation_recovered": true,
+      "tests_recovered": false
+    },
+    "product_goal_3_of_3_false_coverage_zero": false,
+    "provider_calls": [
+      {
+        "candidates_admitted": 26,
+        "candidates_returned": 26,
+        "context_need_ref": "benchmark006-native-implementation",
+        "directly_observable": {
+          "candidates_admitted": true,
+          "candidates_returned": true,
+          "requested_max_candidates": true
+        },
+        "global_candidate_budget_remaining_best_evidence": 74,
+        "global_cumulative_after": 26,
+        "global_cumulative_before": 0,
+        "mode": "discovery",
+        "ordinal": 0,
+        "provider": "solr-knowledge",
+        "provider_candidate_budget_remaining": 54,
+        "provider_cumulative_after": 26,
+        "provider_cumulative_before": 0,
+        "reason": null,
+        "requested_max_candidates_best_evidence": 80,
+        "status": "success"
+      },
+      {
+        "candidates_admitted": 0,
+        "candidates_returned": 0,
+        "context_need_ref": "benchmark006-native-implementation",
+        "directly_observable": {
+          "candidates_admitted": true,
+          "candidates_returned": true,
+          "requested_max_candidates": true
+        },
+        "global_candidate_budget_remaining_best_evidence": 74,
+        "global_cumulative_after": 26,
+        "global_cumulative_before": 26,
+        "mode": "discovery",
+        "ordinal": 1,
+        "provider": "repository-knowledge",
+        "provider_candidate_budget_remaining": 74,
+        "provider_cumulative_after": 0,
+        "provider_cumulative_before": 0,
+        "reason": "manifest_not_configured",
+        "requested_max_candidates_best_evidence": 74,
+        "status": "skipped"
+      },
+      {
+        "candidates_admitted": 0,
+        "candidates_returned": 0,
+        "context_need_ref": "benchmark006-native-implementation",
+        "directly_observable": {
+          "candidates_admitted": false,
+          "candidates_returned": false,
+          "requested_max_candidates": false
+        },
+        "global_candidate_budget_remaining_best_evidence": 74,
+        "global_cumulative_after": 26,
+        "global_cumulative_before": 26,
+        "mode": "discovery",
+        "ordinal": 2,
+        "provider": "github-issues",
+        "provider_candidate_budget_remaining": null,
+        "provider_cumulative_after": 0,
+        "provider_cumulative_before": 0,
+        "reason": "provider_not_capable",
+        "requested_max_candidates_best_evidence": null,
+        "status": "skipped"
+      },
+      {
+        "candidates_admitted": 14,
+        "candidates_returned": 14,
+        "context_need_ref": "benchmark006-native-tests",
+        "directly_observable": {
+          "candidates_admitted": true,
+          "candidates_returned": true,
+          "requested_max_candidates": true
+        },
+        "global_candidate_budget_remaining_best_evidence": 60,
+        "global_cumulative_after": 40,
+        "global_cumulative_before": 26,
+        "mode": "discovery",
+        "ordinal": 3,
+        "provider": "solr-knowledge",
+        "provider_candidate_budget_remaining": 40,
+        "provider_cumulative_after": 40,
+        "provider_cumulative_before": 26,
+        "reason": null,
+        "requested_max_candidates_best_evidence": 54,
+        "status": "success"
+      },
+      {
+        "candidates_admitted": 0,
+        "candidates_returned": 0,
+        "context_need_ref": "benchmark006-native-tests",
+        "directly_observable": {
+          "candidates_admitted": true,
+          "candidates_returned": true,
+          "requested_max_candidates": true
+        },
+        "global_candidate_budget_remaining_best_evidence": 60,
+        "global_cumulative_after": 40,
+        "global_cumulative_before": 40,
+        "mode": "discovery",
+        "ordinal": 4,
+        "provider": "repository-knowledge",
+        "provider_candidate_budget_remaining": 60,
+        "provider_cumulative_after": 0,
+        "provider_cumulative_before": 0,
+        "reason": "manifest_not_configured",
+        "requested_max_candidates_best_evidence": 60,
+        "status": "skipped"
+      },
+      {
+        "candidates_admitted": 0,
+        "candidates_returned": 0,
+        "context_need_ref": "benchmark006-native-tests",
+        "directly_observable": {
+          "candidates_admitted": false,
+          "candidates_returned": false,
+          "requested_max_candidates": false
+        },
+        "global_candidate_budget_remaining_best_evidence": 60,
+        "global_cumulative_after": 40,
+        "global_cumulative_before": 40,
+        "mode": "discovery",
+        "ordinal": 5,
+        "provider": "github-issues",
+        "provider_candidate_budget_remaining": null,
+        "provider_cumulative_after": 0,
+        "provider_cumulative_before": 0,
+        "reason": "provider_not_capable",
+        "requested_max_candidates_best_evidence": null,
+        "status": "skipped"
+      },
+      {
+        "candidates_admitted": 26,
+        "candidates_returned": 26,
+        "context_need_ref": "benchmark006-native-implementation",
+        "directly_observable": {
+          "candidates_admitted": true,
+          "candidates_returned": true,
+          "requested_max_candidates": true
+        },
+        "global_candidate_budget_remaining_best_evidence": 34,
+        "global_cumulative_after": 66,
+        "global_cumulative_before": 40,
+        "mode": "discovery",
+        "ordinal": 6,
+        "provider": "solr-knowledge",
+        "provider_candidate_budget_remaining": 14,
+        "provider_cumulative_after": 66,
+        "provider_cumulative_before": 40,
+        "reason": null,
+        "requested_max_candidates_best_evidence": 40,
+        "status": "success"
+      },
+      {
+        "candidates_admitted": 0,
+        "candidates_returned": 0,
+        "context_need_ref": "benchmark006-native-implementation",
+        "directly_observable": {
+          "candidates_admitted": true,
+          "candidates_returned": true,
+          "requested_max_candidates": true
+        },
+        "global_candidate_budget_remaining_best_evidence": 34,
+        "global_cumulative_after": 66,
+        "global_cumulative_before": 66,
+        "mode": "discovery",
+        "ordinal": 7,
+        "provider": "repository-knowledge",
+        "provider_candidate_budget_remaining": 34,
+        "provider_cumulative_after": 0,
+        "provider_cumulative_before": 0,
+        "reason": "manifest_not_configured",
+        "requested_max_candidates_best_evidence": 34,
+        "status": "skipped"
+      },
+      {
+        "candidates_admitted": 4,
+        "candidates_returned": 4,
+        "context_need_ref": "benchmark006-native-tests",
+        "directly_observable": {
+          "candidates_admitted": true,
+          "candidates_returned": true,
+          "requested_max_candidates": true
+        },
+        "global_candidate_budget_remaining_best_evidence": 30,
+        "global_cumulative_after": 70,
+        "global_cumulative_before": 66,
+        "mode": "discovery",
+        "ordinal": 8,
+        "provider": "solr-knowledge",
+        "provider_candidate_budget_remaining": 10,
+        "provider_cumulative_after": 70,
+        "provider_cumulative_before": 66,
+        "reason": null,
+        "requested_max_candidates_best_evidence": 14,
+        "status": "success"
+      },
+      {
+        "candidates_admitted": 0,
+        "candidates_returned": 0,
+        "context_need_ref": "benchmark006-native-tests",
+        "directly_observable": {
+          "candidates_admitted": true,
+          "candidates_returned": true,
+          "requested_max_candidates": true
+        },
+        "global_candidate_budget_remaining_best_evidence": 30,
+        "global_cumulative_after": 70,
+        "global_cumulative_before": 70,
+        "mode": "discovery",
+        "ordinal": 9,
+        "provider": "repository-knowledge",
+        "provider_candidate_budget_remaining": 30,
+        "provider_cumulative_after": 0,
+        "provider_cumulative_before": 0,
+        "reason": "manifest_not_configured",
+        "requested_max_candidates_best_evidence": 30,
+        "status": "skipped"
+      }
+    ],
+    "requirements": {
+      "implementation": {
+        "found": 0,
+        "knowledge_type": "code",
+        "minimum_relevant": 1,
+        "missing": 1,
+        "priority": 100,
+        "providers_attempted": [
+          "solr-knowledge",
+          "repository-knowledge"
+        ],
+        "reason": "no_evidence_found",
+        "rejected_by_reason": {
+          "ineligible": 40
+        },
+        "required": true,
+        "requirement_id": "benchmark006-native-implementation",
+        "selected": 0,
+        "status": "gap",
+        "target": 2,
+        "targeted_retrieval": false
+      },
+      "tests": {
+        "found": 0,
+        "knowledge_type": "tests",
+        "minimum_relevant": 1,
+        "missing": 1,
+        "priority": 90,
+        "providers_attempted": [
+          "solr-knowledge",
+          "repository-knowledge"
+        ],
+        "reason": "no_evidence_found",
+        "rejected_by_reason": {
+          "ineligible": 40
+        },
+        "required": true,
+        "requirement_id": "benchmark006-native-tests",
+        "selected": 0,
+        "status": "gap",
+        "target": 1,
+        "targeted_retrieval": false
+      }
+    }
+  },
+  "provider_composition": {
+    "actual_provider_calls": [
+      "solr-knowledge"
+    ],
+    "actual_provider_ids_considered": [
+      "solr-knowledge",
+      "repository-knowledge",
+      "github-issues"
+    ],
+    "actual_provider_skips": [
+      {
+        "provider": "repository-knowledge",
+        "reason": "manifest_not_configured",
+        "status": "skipped"
+      },
+      {
+        "provider": "github-issues",
+        "reason": "provider_not_capable",
+        "status": "skipped"
+      },
+      {
+        "provider": "repository-knowledge",
+        "reason": "manifest_not_configured",
+        "status": "skipped"
+      },
+      {
+        "provider": "github-issues",
+        "reason": "provider_not_capable",
+        "status": "skipped"
+      },
+      {
+        "provider": "repository-knowledge",
+        "reason": "manifest_not_configured",
+        "status": "skipped"
+      },
+      {
+        "provider": "repository-knowledge",
+        "reason": "manifest_not_configured",
+        "status": "skipped"
+      }
+    ],
+    "configured_provider_policy": [
+      "solr-knowledge",
+      "repository-knowledge",
+      "github-issues"
+    ],
+    "documented_runtime_exceptions": [],
+    "unauthorized_provider_calls": [],
+    "unauthorized_provider_ids_considered": []
+  },
+  "schema_version": 1,
+  "validity": {
+    "actual_provider_calls_authorized": true,
+    "actual_provider_ids_considered_authorized": true,
+    "all_needs_v3": true,
+    "allowed_root_recorded": true,
+    "benchmark_identity_007": true,
+    "cbm_representation_not_mislabeled_projection_v3": true,
+    "configured_provider_policy_frozen": true,
+    "context_stop_matches_need_outcome": true,
+    "exactly_two_context_needs": true,
+    "execution_and_governance_events_absent": true,
+    "execution_envelope_absent": true,
+    "execution_result_absent": true,
+    "executor_not_called": true,
+    "frozen_context_need_contracts": true,
+    "ground_truth_hidden_from_runtime": true,
+    "index_uses_only_index_repository": true,
+    "initial_global_signal_allocation_respected": true,
+    "initial_inputs_observed_at_lifecycle_boundary": true,
+    "initial_inputs_observed_not_production_persisted": true,
+    "initial_plans_deterministic": true,
+    "initial_plans_persisted": true,
+    "isolated_cache_recorded": true,
+    "native_coordinator_budget_16": true,
+    "native_follow_up_budget_16": true,
+    "native_follow_up_policy_frozen": true,
+    "native_initial_budget_16": true,
+    "no_inference_attempted": true,
+    "no_inference_configured": true,
+    "no_v2_need": true,
+    "production_candidate_budget_is_request_global": true,
+    "projection_fingerprint_frozen": true,
+    "projection_v3": true,
+    "providers_preserved": true,
+    "request_global_budget_100": true,
+    "request_global_provider_budget_80": true,
+    "requested_identifiers_empty": true,
+    "runtime_uses_only_search_graph": true,
+    "search_graph_only_arm": true,
+    "system_level_comparison_declared": true,
+    "treatment_backend_is_codebase_memory": true,
+    "two_initial_plans": true
+  },
+  "verdict": {
+    "controlled_arm_a_b_measurement": "not-applicable-system-level",
+    "native_runtime_execution": "valid",
+    "reason": "none",
+    "system_level_cbm_measurement": "valid"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "allowed_tools": [
+    "index_repository",
+    "search_graph"
+  ],
+  "backend": "codebase-memory",
+  "benchmark": "007-codebase-memory-external-code-intelligence-v1",
+  "candidate_budget_after_file_normalization": 80,
+  "codebase_memory_version": "codebase-memory-mcp 0.11.0",
+  "comparison_scope": "system-level",
+  "graph_expansion": false,
+  "representation": "Codebase Memory Tree-sitter/Hybrid-LSP knowledge graph; not AgentsOrch Projection v3",
+  "retrieval_mode": "bm25",
+  "schema_version": 1
+}

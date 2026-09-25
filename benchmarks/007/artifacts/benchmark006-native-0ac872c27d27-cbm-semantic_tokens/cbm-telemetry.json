@@ -1,0 +1,314 @@
+{
+  "benchmark": "007-codebase-memory-external-code-intelligence-v1",
+  "codebase_memory": {
+    "allowed_root": "/tmp/tmp.bgcgGiVTP6/neurotrack",
+    "binary": "/home/alangomes/.local/bin/codebase-memory-mcp",
+    "cache_dir": "/tmp/tmp.bgcgGiVTP6/cbm-cache",
+    "index_duration_ms": 8194,
+    "index_result": {
+      "adr_hint": "Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.",
+      "adr_present": false,
+      "artifact_present": false,
+      "edges": 25851,
+      "excluded": {
+        "count": 1,
+        "dirs": [
+          ".vscode"
+        ],
+        "truncated": false
+      },
+      "expected_edges": 25851,
+      "expected_nodes": 9691,
+      "logfile": "/tmp/tmp.bgcgGiVTP6/cbm-cache/logs/tmp-tmp.bgcgGiVTP6-neurotrack-1790302486.log",
+      "nodes": 9691,
+      "not_indexed_files": {
+        "count": 85,
+        "files": [
+          {
+            "path": ".env.test",
+            "reason": "gitignore"
+          },
+          {
+            "path": "reports/mutation/mutation.html",
+            "reason": "gitignore"
+          },
+          {
+            "path": "docs/assets/diagrams/C4_Code_Summary_Export.svg",
+            "reason": "ignored-suffix"
+          },
+          {
+            "path": "docs/assets/diagrams/C4_Code_Tasks_Subtask_Delete.svg",
+            "reason": "ignored-suffix"
+          },
+          {
+            "path": "docs/assets/diagrams/C4_Code_User_Profile_Preferences_Security.svg",
+            "reason": "ignored-suffix"
+          }
+        ],
+        "note": "Excluded by design (gitignore/.cbmignore/skip-lists); examples only — full list in 'logfile'.",
+        "truncated": true
+      },
+      "not_indexed_files_count": 85,
+      "parse_partial": {
+        "count": 1,
+        "files": [
+          {
+            "error_ranges": "143-143",
+            "path": ".env.example"
+          }
+        ],
+        "note": "Indexed, but constructs in these line ranges may be missing (best-effort signal); examples only — full list via index_status or 'logfile'.",
+        "truncated": false
+      },
+      "parse_partial_count": 1,
+      "parse_unusable_count": 0,
+      "project": "tmp-tmp.bgcgGiVTP6-neurotrack",
+      "skipped_count": 0,
+      "status": "indexed"
+    },
+    "index_stderr_tail": [],
+    "index_tool_calls": [
+      {
+        "arguments": {
+          "mode": "full",
+          "repo_path": "/tmp/tmp.bgcgGiVTP6/neurotrack"
+        },
+        "duration_ms": 4185,
+        "is_error": false,
+        "tool": "index_repository"
+      }
+    ],
+    "project": "tmp-tmp.bgcgGiVTP6-neurotrack",
+    "version": "codebase-memory-mcp 0.11.0"
+  },
+  "runtime_backend": {
+    "arm": "semantic_tokens",
+    "backend": "codebase-memory",
+    "project": "tmp-tmp.bgcgGiVTP6-neurotrack",
+    "searches": [
+      {
+        "arm": "semantic_tokens",
+        "candidates_returned": 26,
+        "duplicate_nodes_collapsed": 50,
+        "duration_ms": 4027,
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 29,
+        "output_truncated": true,
+        "project": "tmp-tmp.bgcgGiVTP6-neurotrack",
+        "queries": [
+          {
+            "format": "json",
+            "limit": 104,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.bgcgGiVTP6-neurotrack",
+            "semantic_limit": 104,
+            "semantic_query": [
+              "get",
+              "medication",
+              "history",
+              "existing",
+              "services",
+              "which",
+              "be",
+              "reused"
+            ]
+          }
+        ],
+        "raw_nodes_considered": 104,
+        "raw_nodes_observed": 104,
+        "raw_nodes_without_source": 0,
+        "semantic_score_normalization": "cosine_to_unit"
+      },
+      {
+        "arm": "semantic_tokens",
+        "candidates_returned": 1,
+        "duplicate_nodes_collapsed": 0,
+        "duration_ms": 44,
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 1,
+        "output_truncated": false,
+        "project": "tmp-tmp.bgcgGiVTP6-neurotrack",
+        "queries": [
+          {
+            "format": "json",
+            "limit": 56,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.bgcgGiVTP6-neurotrack",
+            "semantic_limit": 56,
+            "semantic_query": [
+              "get",
+              "medication",
+              "history",
+              "cover",
+              "authorization",
+              "relevant",
+              "limits",
+              "existing"
+            ]
+          }
+        ],
+        "raw_nodes_considered": 56,
+        "raw_nodes_observed": 56,
+        "raw_nodes_without_source": 0,
+        "semantic_score_normalization": "cosine_to_unit"
+      },
+      {
+        "arm": "semantic_tokens",
+        "candidates_returned": 35,
+        "duplicate_nodes_collapsed": 71,
+        "duration_ms": 73,
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 40,
+        "output_truncated": true,
+        "project": "tmp-tmp.bgcgGiVTP6-neurotrack",
+        "queries": [
+          {
+            "format": "json",
+            "limit": 140,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.bgcgGiVTP6-neurotrack",
+            "semantic_limit": 140,
+            "semantic_query": [
+              "get",
+              "medication",
+              "history",
+              "existing",
+              "services",
+              "which",
+              "be",
+              "reused"
+            ]
+          }
+        ],
+        "raw_nodes_considered": 140,
+        "raw_nodes_observed": 140,
+        "raw_nodes_without_source": 0,
+        "semantic_score_normalization": "cosine_to_unit"
+      },
+      {
+        "arm": "semantic_tokens",
+        "candidates_returned": 1,
+        "duplicate_nodes_collapsed": 0,
+        "duration_ms": 68,
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 1,
+        "output_truncated": false,
+        "project": "tmp-tmp.bgcgGiVTP6-neurotrack",
+        "queries": [
+          {
+            "format": "json",
+            "limit": 24,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.bgcgGiVTP6-neurotrack",
+            "semantic_limit": 24,
+            "semantic_query": [
+              "get",
+              "medication",
+              "history",
+              "cover",
+              "authorization",
+              "relevant",
+              "limits",
+              "existing"
+            ]
+          }
+        ],
+        "raw_nodes_considered": 24,
+        "raw_nodes_observed": 24,
+        "raw_nodes_without_source": 0,
+        "semantic_score_normalization": "cosine_to_unit"
+      }
+    ],
+    "tool_calls": [
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 104,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.bgcgGiVTP6-neurotrack",
+          "semantic_limit": 104,
+          "semantic_query": [
+            "get",
+            "medication",
+            "history",
+            "existing",
+            "services",
+            "which",
+            "be",
+            "reused"
+          ]
+        },
+        "duration_ms": 67,
+        "is_error": false,
+        "tool": "search_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 56,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.bgcgGiVTP6-neurotrack",
+          "semantic_limit": 56,
+          "semantic_query": [
+            "get",
+            "medication",
+            "history",
+            "cover",
+            "authorization",
+            "relevant",
+            "limits",
+            "existing"
+          ]
+        },
+        "duration_ms": 43,
+        "is_error": false,
+        "tool": "search_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 140,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.bgcgGiVTP6-neurotrack",
+          "semantic_limit": 140,
+          "semantic_query": [
+            "get",
+            "medication",
+            "history",
+            "existing",
+            "services",
+            "which",
+            "be",
+            "reused"
+          ]
+        },
+        "duration_ms": 43,
+        "is_error": false,
+        "tool": "search_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 24,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.bgcgGiVTP6-neurotrack",
+          "semantic_limit": 24,
+          "semantic_query": [
+            "get",
+            "medication",
+            "history",
+            "cover",
+            "authorization",
+            "relevant",
+            "limits",
+            "existing"
+          ]
+        },
+        "duration_ms": 67,
+        "is_error": false,
+        "tool": "search_graph"
+      }
+    ]
+  },
+  "schema_version": 1
+}

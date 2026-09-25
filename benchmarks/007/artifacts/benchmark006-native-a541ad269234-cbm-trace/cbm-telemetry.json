@@ -1,0 +1,258 @@
+{
+  "benchmark": "007-codebase-memory-external-code-intelligence-v1",
+  "codebase_memory": {
+    "allowed_root": "/tmp/tmp.OLMpF8Af4p/neurotrack",
+    "binary": "/home/alangomes/.local/bin/codebase-memory-mcp",
+    "cache_dir": "/tmp/tmp.OLMpF8Af4p/cbm-cache",
+    "index_duration_ms": 13194,
+    "index_result": {
+      "adr_hint": "Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.",
+      "adr_present": false,
+      "artifact_present": false,
+      "edges": 25826,
+      "excluded": {
+        "count": 1,
+        "dirs": [
+          ".vscode"
+        ],
+        "truncated": false
+      },
+      "expected_edges": 25826,
+      "expected_nodes": 9691,
+      "logfile": "/tmp/tmp.OLMpF8Af4p/cbm-cache/logs/tmp-tmp.OLMpF8Af4p-neurotrack-1790131049.log",
+      "nodes": 9691,
+      "not_indexed_files": {
+        "count": 85,
+        "files": [
+          {
+            "path": ".env.test",
+            "reason": "gitignore"
+          },
+          {
+            "path": "reports/mutation/mutation.html",
+            "reason": "gitignore"
+          },
+          {
+            "path": "docs/assets/diagrams/C4_Code_Summary_Export.svg",
+            "reason": "ignored-suffix"
+          },
+          {
+            "path": "docs/assets/diagrams/C4_Code_Tasks_Subtask_Delete.svg",
+            "reason": "ignored-suffix"
+          },
+          {
+            "path": "docs/assets/diagrams/C4_Code_User_Profile_Preferences_Security.svg",
+            "reason": "ignored-suffix"
+          }
+        ],
+        "note": "Excluded by design (gitignore/.cbmignore/skip-lists); examples only — full list in 'logfile'.",
+        "truncated": true
+      },
+      "not_indexed_files_count": 85,
+      "parse_partial": {
+        "count": 1,
+        "files": [
+          {
+            "error_ranges": "143-143",
+            "path": ".env.example"
+          }
+        ],
+        "note": "Indexed, but constructs in these line ranges may be missing (best-effort signal); examples only — full list via index_status or 'logfile'.",
+        "truncated": false
+      },
+      "parse_partial_count": 1,
+      "parse_unusable_count": 0,
+      "project": "tmp-tmp.OLMpF8Af4p-neurotrack",
+      "skipped_count": 0,
+      "status": "indexed"
+    },
+    "index_stderr_tail": [],
+    "index_tool_calls": [
+      {
+        "arguments": {
+          "mode": "full",
+          "repo_path": "/tmp/tmp.OLMpF8Af4p/neurotrack"
+        },
+        "duration_ms": 7454,
+        "is_error": false,
+        "tool": "index_repository"
+      }
+    ],
+    "project": "tmp-tmp.OLMpF8Af4p-neurotrack",
+    "version": "codebase-memory-mcp 0.11.0"
+  },
+  "runtime_backend": {
+    "arm": "trace",
+    "backend": "codebase-memory",
+    "project": "tmp-tmp.OLMpF8Af4p-neurotrack",
+    "searches": [
+      {
+        "arm": "trace",
+        "candidates_returned": 0,
+        "duplicate_nodes_collapsed": 0,
+        "duration_ms": 5305,
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 0,
+        "output_truncated": false,
+        "project": "tmp-tmp.OLMpF8Af4p-neurotrack",
+        "queries": [
+          {
+            "format": "json",
+            "limit": 16,
+            "project": "tmp-tmp.OLMpF8Af4p-neurotrack",
+            "query": "get_medication_history"
+          }
+        ],
+        "raw_nodes_considered": 0,
+        "raw_nodes_observed": 0,
+        "raw_nodes_without_source": 0,
+        "trace_depth": 2,
+        "trace_include_tests": true,
+        "trace_path_calls": 0,
+        "trace_path_errors": [],
+        "trace_path_successes": 0,
+        "trace_qualified_names": 0,
+        "trace_resolved_qualified_names": 0,
+        "trace_seed_count": 0,
+        "trace_seed_qns": []
+      },
+      {
+        "arm": "trace",
+        "candidates_returned": 0,
+        "duplicate_nodes_collapsed": 0,
+        "duration_ms": 22,
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 0,
+        "output_truncated": false,
+        "project": "tmp-tmp.OLMpF8Af4p-neurotrack",
+        "queries": [
+          {
+            "format": "json",
+            "limit": 16,
+            "project": "tmp-tmp.OLMpF8Af4p-neurotrack",
+            "query": "get_medication_history"
+          }
+        ],
+        "raw_nodes_considered": 0,
+        "raw_nodes_observed": 0,
+        "raw_nodes_without_source": 0,
+        "trace_depth": 2,
+        "trace_include_tests": true,
+        "trace_path_calls": 0,
+        "trace_path_errors": [],
+        "trace_path_successes": 0,
+        "trace_qualified_names": 0,
+        "trace_resolved_qualified_names": 0,
+        "trace_seed_count": 0,
+        "trace_seed_qns": []
+      },
+      {
+        "arm": "trace",
+        "candidates_returned": 0,
+        "duplicate_nodes_collapsed": 0,
+        "duration_ms": 23,
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 0,
+        "output_truncated": false,
+        "project": "tmp-tmp.OLMpF8Af4p-neurotrack",
+        "queries": [
+          {
+            "format": "json",
+            "limit": 16,
+            "project": "tmp-tmp.OLMpF8Af4p-neurotrack",
+            "query": "get_medication_history"
+          }
+        ],
+        "raw_nodes_considered": 0,
+        "raw_nodes_observed": 0,
+        "raw_nodes_without_source": 0,
+        "trace_depth": 2,
+        "trace_include_tests": true,
+        "trace_path_calls": 0,
+        "trace_path_errors": [],
+        "trace_path_successes": 0,
+        "trace_qualified_names": 0,
+        "trace_resolved_qualified_names": 0,
+        "trace_seed_count": 0,
+        "trace_seed_qns": []
+      },
+      {
+        "arm": "trace",
+        "candidates_returned": 0,
+        "duplicate_nodes_collapsed": 0,
+        "duration_ms": 30,
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 0,
+        "output_truncated": false,
+        "project": "tmp-tmp.OLMpF8Af4p-neurotrack",
+        "queries": [
+          {
+            "format": "json",
+            "limit": 16,
+            "project": "tmp-tmp.OLMpF8Af4p-neurotrack",
+            "query": "get_medication_history"
+          }
+        ],
+        "raw_nodes_considered": 0,
+        "raw_nodes_observed": 0,
+        "raw_nodes_without_source": 0,
+        "trace_depth": 2,
+        "trace_include_tests": true,
+        "trace_path_calls": 0,
+        "trace_path_errors": [],
+        "trace_path_successes": 0,
+        "trace_qualified_names": 0,
+        "trace_resolved_qualified_names": 0,
+        "trace_seed_count": 0,
+        "trace_seed_qns": []
+      }
+    ],
+    "tool_calls": [
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 16,
+          "project": "tmp-tmp.OLMpF8Af4p-neurotrack",
+          "query": "get_medication_history"
+        },
+        "duration_ms": 24,
+        "is_error": false,
+        "tool": "search_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 16,
+          "project": "tmp-tmp.OLMpF8Af4p-neurotrack",
+          "query": "get_medication_history"
+        },
+        "duration_ms": 22,
+        "is_error": false,
+        "tool": "search_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 16,
+          "project": "tmp-tmp.OLMpF8Af4p-neurotrack",
+          "query": "get_medication_history"
+        },
+        "duration_ms": 23,
+        "is_error": false,
+        "tool": "search_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 16,
+          "project": "tmp-tmp.OLMpF8Af4p-neurotrack",
+          "query": "get_medication_history"
+        },
+        "duration_ms": 30,
+        "is_error": false,
+        "tool": "search_graph"
+      }
+    ]
+  },
+  "schema_version": 1
+}

@@ -1,0 +1,794 @@
+{
+  "benchmark": "007-codebase-memory-external-code-intelligence-v1",
+  "classification": "valid",
+  "methodology": {
+    "comparison_scope": "system-level",
+    "ground_truth_available_to_runtime": false,
+    "representation_difference": "Codebase Memory owns Tree-sitter/Hybrid-LSP graph indexing and does not consume AgentsOrch Projection v3; do not interpret this arm as a pure retrieval-engine ablation.",
+    "retrieval_arm": "trace",
+    "shared_controls": "Benchmark 006 frozen corpus, demand, ContextNeed fixture, candidate budget, Resolver/QueryPlan/follow-up/runtime harness"
+  },
+  "metrics": {
+    "codebase_memory": {
+      "arm": "trace",
+      "index_duration_ms": 7913,
+      "index_tool_calls": 1,
+      "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+      "runtime_tool_calls": 24,
+      "searches": [
+        {
+          "arm": "trace",
+          "candidates_returned": 26,
+          "duplicate_nodes_collapsed": 32,
+          "duration_ms": 3742,
+          "mode": "discovery",
+          "normalized_sources_before_cutoff": 33,
+          "output_truncated": true,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+          "queries": [
+            {
+              "format": "json",
+              "limit": 80,
+              "max_output_tokens": 20000,
+              "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+              "query": "get_medication_history existing services Which existing be reused Which existing services data-access shortcut medication history"
+            },
+            {
+              "depth": 2,
+              "direction": "both",
+              "format": "json",
+              "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory",
+              "include_tests": true,
+              "limit": 80,
+              "max_output_tokens": 20000,
+              "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+            },
+            {
+              "depth": 2,
+              "direction": "both",
+              "format": "json",
+              "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory",
+              "include_tests": true,
+              "limit": 80,
+              "max_output_tokens": 20000,
+              "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+            },
+            {
+              "depth": 2,
+              "direction": "both",
+              "format": "json",
+              "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.challenge.services.challengeService.getChallengeHistory",
+              "include_tests": true,
+              "limit": 80,
+              "max_output_tokens": 20000,
+              "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+            },
+            {
+              "depth": 2,
+              "direction": "both",
+              "format": "json",
+              "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.ai.services.promptService.getPromptHistory",
+              "include_tests": true,
+              "limit": 80,
+              "max_output_tokens": 20000,
+              "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+            },
+            {
+              "format": "json",
+              "limit": 80,
+              "max_output_tokens": 20000,
+              "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+              "qn_pattern": "^(?:tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.services\\.medicationUsageService\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageService\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.challenge\\.services\\.challengeService\\.getChallengeHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.ai\\.services\\.promptService\\.getPromptHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.services\\.medicationUsageService\\.sanitizeObject|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.safeMongoQuery\\.safeFind|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageService\\.sanitizeObject|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.safeMongoQuery\\.buildSafeMongoFilter|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medication\\.services\\.medicationInsightService\\.generateMedicationInsights|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.controllers\\.medicationReportController\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.controllers\\.medicationReportController\\.exportUsage|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.summary\\.services\\.dailyMemoryService\\.buildInsight|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.challenge\\.controllers\\.challengeController\\.history|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.ai\\.controllers\\.aiController\\.getHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.ai\\.tests\\.controllers\\.aiController\\.test)$",
+              "semantic_limit": 0
+            }
+          ],
+          "raw_nodes_considered": 80,
+          "raw_nodes_observed": 80,
+          "raw_nodes_without_source": 10,
+          "trace_depth": 2,
+          "trace_include_tests": true,
+          "trace_path_calls": 4,
+          "trace_path_errors": [],
+          "trace_path_successes": 4,
+          "trace_qualified_names": 11,
+          "trace_resolved_qualified_names": 15,
+          "trace_seed_count": 4,
+          "trace_seed_qns": [
+            "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory",
+            "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory",
+            "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.challenge.services.challengeService.getChallengeHistory",
+            "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.ai.services.promptService.getPromptHistory"
+          ]
+        },
+        {
+          "arm": "trace",
+          "candidates_returned": 2,
+          "duplicate_nodes_collapsed": 3,
+          "duration_ms": 94,
+          "mode": "discovery",
+          "normalized_sources_before_cutoff": 2,
+          "output_truncated": false,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+          "queries": [
+            {
+              "format": "json",
+              "limit": 56,
+              "max_output_tokens": 20000,
+              "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+              "query": "get_medication_history cover authorization relevant limits existing tests patterns cover Which existing medication history"
+            },
+            {
+              "depth": 2,
+              "direction": "both",
+              "format": "json",
+              "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medication.tests.services.medicationInsightService.test.get",
+              "include_tests": true,
+              "limit": 56,
+              "max_output_tokens": 20000,
+              "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+            },
+            {
+              "depth": 2,
+              "direction": "both",
+              "format": "json",
+              "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationUsage.controllers.medicationUsageController.getUsageHistory",
+              "include_tests": true,
+              "limit": 56,
+              "max_output_tokens": 20000,
+              "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+            },
+            {
+              "depth": 2,
+              "direction": "both",
+              "format": "json",
+              "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory",
+              "include_tests": true,
+              "limit": 56,
+              "max_output_tokens": 20000,
+              "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+            },
+            {
+              "depth": 2,
+              "direction": "both",
+              "format": "json",
+              "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory",
+              "include_tests": true,
+              "limit": 56,
+              "max_output_tokens": 20000,
+              "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+            },
+            {
+              "format": "json",
+              "limit": 56,
+              "max_output_tokens": 20000,
+              "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+              "qn_pattern": "^(?:tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medication\\.tests\\.services\\.medicationInsightService\\.test\\.get|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.controllers\\.medicationUsageController\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.services\\.medicationUsageService\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageService\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.middlewares\\.responseHandler\\.successResponse|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageHistoryService\\.listMedicationUsages|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.controllers\\.medicationUsageController\\.validateMedicationId|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.controllers\\.medicationUsageController\\.handleDomainError|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.controllers\\.medicationUsageController\\.medicationNotFound|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.safeMongoQuery\\.safeFind|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.safeMongoQuery\\.safeExists|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.safeMongoQuery\\.safeCountDocuments|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.messageUtils\\.getMessage|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.middlewares\\.responseHandler\\.errorResponse|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageHistoryService\\.asObjectId|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageHistoryService\\.positiveInteger|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageHistoryService\\.medicationOwnerFilter|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageHistoryService\\.buildUsageFilter|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.logger\\.error|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.tests\\.medicationUsageController\\.test|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.services\\.medicationUsageService\\.sanitizeObject|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageService\\.sanitizeObject|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.safeMongoQuery\\.buildSafeMongoFilter|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medication\\.services\\.medicationInsightService\\.generateMedicationInsights|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.controllers\\.medicationReportController\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.controllers\\.medicationReportController\\.exportUsage|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.summary\\.services\\.dailyMemoryService\\.buildInsight)$",
+              "semantic_limit": 0
+            }
+          ],
+          "raw_nodes_considered": 56,
+          "raw_nodes_observed": 56,
+          "raw_nodes_without_source": 10,
+          "trace_depth": 2,
+          "trace_include_tests": true,
+          "trace_path_calls": 4,
+          "trace_path_errors": [],
+          "trace_path_successes": 4,
+          "trace_qualified_names": 23,
+          "trace_resolved_qualified_names": 27,
+          "trace_seed_count": 4,
+          "trace_seed_qns": [
+            "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medication.tests.services.medicationInsightService.test.get",
+            "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationUsage.controllers.medicationUsageController.getUsageHistory",
+            "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory",
+            "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory"
+          ]
+        },
+        {
+          "arm": "trace",
+          "candidates_returned": 33,
+          "duplicate_nodes_collapsed": 32,
+          "duration_ms": 101,
+          "mode": "discovery",
+          "normalized_sources_before_cutoff": 33,
+          "output_truncated": false,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+          "queries": [
+            {
+              "format": "json",
+              "limit": 80,
+              "max_output_tokens": 20000,
+              "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+              "query": "get_medication_history existing services Which existing be reused Which existing services data-access shortcut medication history"
+            },
+            {
+              "depth": 2,
+              "direction": "both",
+              "format": "json",
+              "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory",
+              "include_tests": true,
+              "limit": 80,
+              "max_output_tokens": 20000,
+              "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+            },
+            {
+              "depth": 2,
+              "direction": "both",
+              "format": "json",
+              "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory",
+              "include_tests": true,
+              "limit": 80,
+              "max_output_tokens": 20000,
+              "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+            },
+            {
+              "depth": 2,
+              "direction": "both",
+              "format": "json",
+              "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.challenge.services.challengeService.getChallengeHistory",
+              "include_tests": true,
+              "limit": 80,
+              "max_output_tokens": 20000,
+              "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+            },
+            {
+              "depth": 2,
+              "direction": "both",
+              "format": "json",
+              "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.ai.services.promptService.getPromptHistory",
+              "include_tests": true,
+              "limit": 80,
+              "max_output_tokens": 20000,
+              "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+            },
+            {
+              "format": "json",
+              "limit": 80,
+              "max_output_tokens": 20000,
+              "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+              "qn_pattern": "^(?:tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.services\\.medicationUsageService\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageService\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.challenge\\.services\\.challengeService\\.getChallengeHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.ai\\.services\\.promptService\\.getPromptHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.services\\.medicationUsageService\\.sanitizeObject|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.safeMongoQuery\\.safeFind|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageService\\.sanitizeObject|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.safeMongoQuery\\.buildSafeMongoFilter|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medication\\.services\\.medicationInsightService\\.generateMedicationInsights|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.controllers\\.medicationReportController\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.controllers\\.medicationReportController\\.exportUsage|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.summary\\.services\\.dailyMemoryService\\.buildInsight|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.challenge\\.controllers\\.challengeController\\.history|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.ai\\.controllers\\.aiController\\.getHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.ai\\.tests\\.controllers\\.aiController\\.test)$",
+              "semantic_limit": 0
+            }
+          ],
+          "raw_nodes_considered": 80,
+          "raw_nodes_observed": 80,
+          "raw_nodes_without_source": 10,
+          "trace_depth": 2,
+          "trace_include_tests": true,
+          "trace_path_calls": 4,
+          "trace_path_errors": [],
+          "trace_path_successes": 4,
+          "trace_qualified_names": 11,
+          "trace_resolved_qualified_names": 15,
+          "trace_seed_count": 4,
+          "trace_seed_qns": [
+            "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory",
+            "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory",
+            "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.challenge.services.challengeService.getChallengeHistory",
+            "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.ai.services.promptService.getPromptHistory"
+          ]
+        },
+        {
+          "arm": "trace",
+          "candidates_returned": 1,
+          "duplicate_nodes_collapsed": 1,
+          "duration_ms": 91,
+          "mode": "discovery",
+          "normalized_sources_before_cutoff": 1,
+          "output_truncated": false,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+          "queries": [
+            {
+              "format": "json",
+              "limit": 24,
+              "max_output_tokens": 20000,
+              "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+              "query": "get_medication_history cover authorization relevant limits existing tests patterns cover Which existing medication history"
+            },
+            {
+              "depth": 2,
+              "direction": "both",
+              "format": "json",
+              "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.health.services.healthService.getLimits",
+              "include_tests": true,
+              "limit": 24,
+              "max_output_tokens": 20000,
+              "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+            },
+            {
+              "depth": 2,
+              "direction": "both",
+              "format": "json",
+              "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.billing.services.planService.getPlanLimits",
+              "include_tests": true,
+              "limit": 24,
+              "max_output_tokens": 20000,
+              "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+            },
+            {
+              "depth": 2,
+              "direction": "both",
+              "format": "json",
+              "function_name": "__route__GET__/history",
+              "include_tests": true,
+              "limit": 24,
+              "max_output_tokens": 20000,
+              "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+            },
+            {
+              "depth": 2,
+              "direction": "both",
+              "format": "json",
+              "function_name": "__route__GET__/challenge/history",
+              "include_tests": true,
+              "limit": 24,
+              "max_output_tokens": 20000,
+              "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+            },
+            {
+              "format": "json",
+              "limit": 24,
+              "max_output_tokens": 20000,
+              "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+              "qn_pattern": "^(?:tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.health\\.services\\.healthService\\.getLimits|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.billing\\.services\\.planService\\.getPlanLimits|__route__GET__/history|__route__GET__/challenge/history|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.health\\.services\\.healthService\\.checkThresholdsAndAlert|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.health\\.services\\.healthService\\.collectHealthMetrics|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.billing\\.services\\.planService\\.extractPlanLimits|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.billing\\.services\\.planService\\.sanitizeNonNegativeNumber|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.billing\\.services\\.planService\\.toPlainObject|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.notifications\\.routes\\.index|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.routes\\.index|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.challenge\\.routes\\.index|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.ai\\.routes\\.index|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.challenge\\.tests\\.challengeController\\.test)$",
+              "semantic_limit": 0
+            }
+          ],
+          "raw_nodes_considered": 24,
+          "raw_nodes_observed": 24,
+          "raw_nodes_without_source": 10,
+          "trace_depth": 2,
+          "trace_include_tests": true,
+          "trace_path_calls": 4,
+          "trace_path_errors": [],
+          "trace_path_successes": 4,
+          "trace_qualified_names": 10,
+          "trace_resolved_qualified_names": 14,
+          "trace_seed_count": 4,
+          "trace_seed_qns": [
+            "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.health.services.healthService.getLimits",
+            "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.billing.services.planService.getPlanLimits",
+            "__route__GET__/history",
+            "__route__GET__/challenge/history"
+          ]
+        }
+      ],
+      "version": "codebase-memory-mcp 0.11.0"
+    },
+    "false_coverage": {
+      "implementation": [],
+      "tests": []
+    },
+    "false_coverage_total": 0,
+    "ground_truth": [
+      {
+        "best_pre_cutoff": null,
+        "final_recovered": true,
+        "first_observed": {
+          "call_index": 0,
+          "candidate_id": "cbm_f1148f70b6e26847ffe6",
+          "mode": "discovery",
+          "need": "benchmark006-native-implementation",
+          "provider": "solr-knowledge",
+          "rank": 25,
+          "source": "src/modules/medicationUsage/services/medicationUsageHistoryService.js"
+        },
+        "initial_recovered": true,
+        "selected_as_evidence": true,
+        "source": "src/modules/medicationUsage/services/medicationUsageHistoryService.js"
+      },
+      {
+        "best_pre_cutoff": null,
+        "final_recovered": false,
+        "first_observed": null,
+        "initial_recovered": false,
+        "selected_as_evidence": false,
+        "source": "src/modules/medicationUsage/controllers/medicationUsageController.js"
+      },
+      {
+        "best_pre_cutoff": null,
+        "final_recovered": false,
+        "first_observed": null,
+        "initial_recovered": false,
+        "selected_as_evidence": false,
+        "source": "src/modules/medicationUsage/tests/medicationUsageHistoryService.test.js"
+      }
+    ],
+    "historical_arm_a": {
+      "false_coverage": 1,
+      "final_gt_recovery": "1/3",
+      "historical_recall_at_80": "1/3"
+    },
+    "native_final": {
+      "metric_name": "Final GT recovery after bounded follow-up",
+      "recovered": 1,
+      "sources": [
+        "src/modules/medicationUsage/services/medicationUsageHistoryService.js"
+      ],
+      "total": 3
+    },
+    "native_initial": {
+      "metric_name": "Initial GT recovery under frozen native retrieval budgets",
+      "recovered": 1,
+      "sources": [
+        "src/modules/medicationUsage/services/medicationUsageHistoryService.js"
+      ],
+      "total": 3
+    },
+    "outcome": {
+      "false_coverage": 0,
+      "implementation_recovered": true,
+      "tests_recovered": false
+    },
+    "product_goal_3_of_3_false_coverage_zero": false,
+    "provider_calls": [
+      {
+        "candidates_admitted": 26,
+        "candidates_returned": 26,
+        "context_need_ref": "benchmark006-native-implementation",
+        "directly_observable": {
+          "candidates_admitted": true,
+          "candidates_returned": true,
+          "requested_max_candidates": true
+        },
+        "global_candidate_budget_remaining_best_evidence": 74,
+        "global_cumulative_after": 26,
+        "global_cumulative_before": 0,
+        "mode": "discovery",
+        "ordinal": 0,
+        "provider": "solr-knowledge",
+        "provider_candidate_budget_remaining": 54,
+        "provider_cumulative_after": 26,
+        "provider_cumulative_before": 0,
+        "reason": null,
+        "requested_max_candidates_best_evidence": 80,
+        "status": "success"
+      },
+      {
+        "candidates_admitted": 0,
+        "candidates_returned": 0,
+        "context_need_ref": "benchmark006-native-implementation",
+        "directly_observable": {
+          "candidates_admitted": true,
+          "candidates_returned": true,
+          "requested_max_candidates": true
+        },
+        "global_candidate_budget_remaining_best_evidence": 74,
+        "global_cumulative_after": 26,
+        "global_cumulative_before": 26,
+        "mode": "discovery",
+        "ordinal": 1,
+        "provider": "repository-knowledge",
+        "provider_candidate_budget_remaining": 74,
+        "provider_cumulative_after": 0,
+        "provider_cumulative_before": 0,
+        "reason": "manifest_not_configured",
+        "requested_max_candidates_best_evidence": 74,
+        "status": "skipped"
+      },
+      {
+        "candidates_admitted": 0,
+        "candidates_returned": 0,
+        "context_need_ref": "benchmark006-native-implementation",
+        "directly_observable": {
+          "candidates_admitted": false,
+          "candidates_returned": false,
+          "requested_max_candidates": false
+        },
+        "global_candidate_budget_remaining_best_evidence": 74,
+        "global_cumulative_after": 26,
+        "global_cumulative_before": 26,
+        "mode": "discovery",
+        "ordinal": 2,
+        "provider": "github-issues",
+        "provider_candidate_budget_remaining": null,
+        "provider_cumulative_after": 0,
+        "provider_cumulative_before": 0,
+        "reason": "provider_not_capable",
+        "requested_max_candidates_best_evidence": null,
+        "status": "skipped"
+      },
+      {
+        "candidates_admitted": 2,
+        "candidates_returned": 2,
+        "context_need_ref": "benchmark006-native-tests",
+        "directly_observable": {
+          "candidates_admitted": true,
+          "candidates_returned": true,
+          "requested_max_candidates": true
+        },
+        "global_candidate_budget_remaining_best_evidence": 72,
+        "global_cumulative_after": 28,
+        "global_cumulative_before": 26,
+        "mode": "discovery",
+        "ordinal": 3,
+        "provider": "solr-knowledge",
+        "provider_candidate_budget_remaining": 52,
+        "provider_cumulative_after": 28,
+        "provider_cumulative_before": 26,
+        "reason": null,
+        "requested_max_candidates_best_evidence": 54,
+        "status": "success"
+      },
+      {
+        "candidates_admitted": 0,
+        "candidates_returned": 0,
+        "context_need_ref": "benchmark006-native-tests",
+        "directly_observable": {
+          "candidates_admitted": true,
+          "candidates_returned": true,
+          "requested_max_candidates": true
+        },
+        "global_candidate_budget_remaining_best_evidence": 72,
+        "global_cumulative_after": 28,
+        "global_cumulative_before": 28,
+        "mode": "discovery",
+        "ordinal": 4,
+        "provider": "repository-knowledge",
+        "provider_candidate_budget_remaining": 72,
+        "provider_cumulative_after": 0,
+        "provider_cumulative_before": 0,
+        "reason": "manifest_not_configured",
+        "requested_max_candidates_best_evidence": 72,
+        "status": "skipped"
+      },
+      {
+        "candidates_admitted": 0,
+        "candidates_returned": 0,
+        "context_need_ref": "benchmark006-native-tests",
+        "directly_observable": {
+          "candidates_admitted": false,
+          "candidates_returned": false,
+          "requested_max_candidates": false
+        },
+        "global_candidate_budget_remaining_best_evidence": 72,
+        "global_cumulative_after": 28,
+        "global_cumulative_before": 28,
+        "mode": "discovery",
+        "ordinal": 5,
+        "provider": "github-issues",
+        "provider_candidate_budget_remaining": null,
+        "provider_cumulative_after": 0,
+        "provider_cumulative_before": 0,
+        "reason": "provider_not_capable",
+        "requested_max_candidates_best_evidence": null,
+        "status": "skipped"
+      },
+      {
+        "candidates_admitted": 33,
+        "candidates_returned": 33,
+        "context_need_ref": "benchmark006-native-implementation",
+        "directly_observable": {
+          "candidates_admitted": true,
+          "candidates_returned": true,
+          "requested_max_candidates": true
+        },
+        "global_candidate_budget_remaining_best_evidence": 39,
+        "global_cumulative_after": 61,
+        "global_cumulative_before": 28,
+        "mode": "discovery",
+        "ordinal": 6,
+        "provider": "solr-knowledge",
+        "provider_candidate_budget_remaining": 19,
+        "provider_cumulative_after": 61,
+        "provider_cumulative_before": 28,
+        "reason": null,
+        "requested_max_candidates_best_evidence": 52,
+        "status": "success"
+      },
+      {
+        "candidates_admitted": 0,
+        "candidates_returned": 0,
+        "context_need_ref": "benchmark006-native-implementation",
+        "directly_observable": {
+          "candidates_admitted": true,
+          "candidates_returned": true,
+          "requested_max_candidates": true
+        },
+        "global_candidate_budget_remaining_best_evidence": 39,
+        "global_cumulative_after": 61,
+        "global_cumulative_before": 61,
+        "mode": "discovery",
+        "ordinal": 7,
+        "provider": "repository-knowledge",
+        "provider_candidate_budget_remaining": 39,
+        "provider_cumulative_after": 0,
+        "provider_cumulative_before": 0,
+        "reason": "manifest_not_configured",
+        "requested_max_candidates_best_evidence": 39,
+        "status": "skipped"
+      },
+      {
+        "candidates_admitted": 1,
+        "candidates_returned": 1,
+        "context_need_ref": "benchmark006-native-tests",
+        "directly_observable": {
+          "candidates_admitted": true,
+          "candidates_returned": true,
+          "requested_max_candidates": true
+        },
+        "global_candidate_budget_remaining_best_evidence": 38,
+        "global_cumulative_after": 62,
+        "global_cumulative_before": 61,
+        "mode": "discovery",
+        "ordinal": 8,
+        "provider": "solr-knowledge",
+        "provider_candidate_budget_remaining": 18,
+        "provider_cumulative_after": 62,
+        "provider_cumulative_before": 61,
+        "reason": null,
+        "requested_max_candidates_best_evidence": 19,
+        "status": "success"
+      },
+      {
+        "candidates_admitted": 0,
+        "candidates_returned": 0,
+        "context_need_ref": "benchmark006-native-tests",
+        "directly_observable": {
+          "candidates_admitted": true,
+          "candidates_returned": true,
+          "requested_max_candidates": true
+        },
+        "global_candidate_budget_remaining_best_evidence": 38,
+        "global_cumulative_after": 62,
+        "global_cumulative_before": 62,
+        "mode": "discovery",
+        "ordinal": 9,
+        "provider": "repository-knowledge",
+        "provider_candidate_budget_remaining": 38,
+        "provider_cumulative_after": 0,
+        "provider_cumulative_before": 0,
+        "reason": "manifest_not_configured",
+        "requested_max_candidates_best_evidence": 38,
+        "status": "skipped"
+      }
+    ],
+    "requirements": {
+      "implementation": {
+        "found": 0,
+        "knowledge_type": "code",
+        "minimum_relevant": 1,
+        "missing": 1,
+        "priority": 100,
+        "providers_attempted": [
+          "solr-knowledge",
+          "repository-knowledge"
+        ],
+        "reason": "no_evidence_found",
+        "rejected_by_reason": {
+          "ineligible": 6,
+          "insufficient_grounding": 29
+        },
+        "required": true,
+        "requirement_id": "benchmark006-native-implementation",
+        "selected": 0,
+        "status": "gap",
+        "target": 2,
+        "targeted_retrieval": false
+      },
+      "tests": {
+        "found": 0,
+        "knowledge_type": "tests",
+        "minimum_relevant": 1,
+        "missing": 1,
+        "priority": 90,
+        "providers_attempted": [
+          "solr-knowledge",
+          "repository-knowledge"
+        ],
+        "reason": "no_evidence_found",
+        "rejected_by_reason": {
+          "ineligible": 33,
+          "insufficient_grounding": 2
+        },
+        "required": true,
+        "requirement_id": "benchmark006-native-tests",
+        "selected": 0,
+        "status": "gap",
+        "target": 1,
+        "targeted_retrieval": false
+      }
+    }
+  },
+  "provider_composition": {
+    "actual_provider_calls": [
+      "solr-knowledge"
+    ],
+    "actual_provider_ids_considered": [
+      "solr-knowledge",
+      "repository-knowledge",
+      "github-issues"
+    ],
+    "actual_provider_skips": [
+      {
+        "provider": "repository-knowledge",
+        "reason": "manifest_not_configured",
+        "status": "skipped"
+      },
+      {
+        "provider": "github-issues",
+        "reason": "provider_not_capable",
+        "status": "skipped"
+      },
+      {
+        "provider": "repository-knowledge",
+        "reason": "manifest_not_configured",
+        "status": "skipped"
+      },
+      {
+        "provider": "github-issues",
+        "reason": "provider_not_capable",
+        "status": "skipped"
+      },
+      {
+        "provider": "repository-knowledge",
+        "reason": "manifest_not_configured",
+        "status": "skipped"
+      },
+      {
+        "provider": "repository-knowledge",
+        "reason": "manifest_not_configured",
+        "status": "skipped"
+      }
+    ],
+    "configured_provider_policy": [
+      "solr-knowledge",
+      "repository-knowledge",
+      "github-issues"
+    ],
+    "documented_runtime_exceptions": [],
+    "unauthorized_provider_calls": [],
+    "unauthorized_provider_ids_considered": []
+  },
+  "schema_version": 1,
+  "validity": {
+    "actual_provider_calls_authorized": true,
+    "actual_provider_ids_considered_authorized": true,
+    "all_needs_v3": true,
+    "allowed_root_recorded": true,
+    "benchmark_identity_007": true,
+    "candidate_budget_after_normalization_respected": true,
+    "cbm_representation_not_mislabeled_projection_v3": true,
+    "configured_provider_policy_frozen": true,
+    "context_stop_matches_need_outcome": true,
+    "exactly_two_context_needs": true,
+    "execution_and_governance_events_absent": true,
+    "execution_envelope_absent": true,
+    "execution_result_absent": true,
+    "executor_not_called": true,
+    "frozen_context_need_contracts": true,
+    "ground_truth_hidden_from_runtime": true,
+    "index_uses_only_index_repository": true,
+    "initial_global_signal_allocation_respected": true,
+    "initial_inputs_observed_at_lifecycle_boundary": true,
+    "initial_inputs_observed_not_production_persisted": true,
+    "initial_plans_deterministic": true,
+    "initial_plans_persisted": true,
+    "isolated_cache_recorded": true,
+    "native_coordinator_budget_16": true,
+    "native_follow_up_budget_16": true,
+    "native_follow_up_policy_frozen": true,
+    "native_initial_budget_16": true,
+    "no_inference_attempted": true,
+    "no_inference_configured": true,
+    "no_v2_need": true,
+    "production_candidate_budget_is_request_global": true,
+    "projection_fingerprint_frozen": true,
+    "projection_v3": true,
+    "providers_preserved": true,
+    "request_global_budget_100": true,
+    "request_global_provider_budget_80": true,
+    "requested_identifiers_empty": true,
+    "runtime_arm_identity_consistent": true,
+    "runtime_tools_match_arm": true,
+    "system_level_comparison_declared": true,
+    "treatment_backend_is_codebase_memory": true,
+    "two_initial_plans": true
+  },
+  "verdict": {
+    "controlled_arm_a_b_measurement": "not-applicable-system-level",
+    "native_runtime_execution": "valid",
+    "reason": "none",
+    "system_level_cbm_measurement": "valid"
+  }
+}

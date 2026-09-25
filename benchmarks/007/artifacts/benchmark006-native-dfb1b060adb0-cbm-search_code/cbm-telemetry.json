@@ -1,0 +1,270 @@
+{
+  "benchmark": "007-codebase-memory-external-code-intelligence-v1",
+  "codebase_memory": {
+    "allowed_root": "/tmp/tmp.vuNTZpUoIG/neurotrack",
+    "binary": "/home/alangomes/.local/bin/codebase-memory-mcp",
+    "cache_dir": "/tmp/tmp.vuNTZpUoIG/cbm-cache",
+    "index_duration_ms": 7296,
+    "index_result": {
+      "adr_hint": "Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.",
+      "adr_present": false,
+      "artifact_present": false,
+      "edges": 25832,
+      "excluded": {
+        "count": 1,
+        "dirs": [
+          ".vscode"
+        ],
+        "truncated": false
+      },
+      "expected_edges": 25832,
+      "expected_nodes": 9691,
+      "logfile": "/tmp/tmp.vuNTZpUoIG/cbm-cache/logs/tmp-tmp.vuNTZpUoIG-neurotrack-1790302635.log",
+      "nodes": 9691,
+      "not_indexed_files": {
+        "count": 85,
+        "files": [
+          {
+            "path": ".env.test",
+            "reason": "gitignore"
+          },
+          {
+            "path": "reports/mutation/mutation.html",
+            "reason": "gitignore"
+          },
+          {
+            "path": "docs/assets/diagrams/C4_Code_Summary_Export.svg",
+            "reason": "ignored-suffix"
+          },
+          {
+            "path": "docs/assets/diagrams/C4_Code_Tasks_Subtask_Delete.svg",
+            "reason": "ignored-suffix"
+          },
+          {
+            "path": "docs/assets/diagrams/C4_Code_User_Profile_Preferences_Security.svg",
+            "reason": "ignored-suffix"
+          }
+        ],
+        "note": "Excluded by design (gitignore/.cbmignore/skip-lists); examples only — full list in 'logfile'.",
+        "truncated": true
+      },
+      "not_indexed_files_count": 85,
+      "parse_partial": {
+        "count": 1,
+        "files": [
+          {
+            "error_ranges": "143-143",
+            "path": ".env.example"
+          }
+        ],
+        "note": "Indexed, but constructs in these line ranges may be missing (best-effort signal); examples only — full list via index_status or 'logfile'.",
+        "truncated": false
+      },
+      "parse_partial_count": 1,
+      "parse_unusable_count": 0,
+      "project": "tmp-tmp.vuNTZpUoIG-neurotrack",
+      "skipped_count": 0,
+      "status": "indexed"
+    },
+    "index_stderr_tail": [],
+    "index_tool_calls": [
+      {
+        "arguments": {
+          "mode": "full",
+          "repo_path": "/tmp/tmp.vuNTZpUoIG/neurotrack"
+        },
+        "duration_ms": 3575,
+        "is_error": false,
+        "tool": "index_repository"
+      }
+    ],
+    "project": "tmp-tmp.vuNTZpUoIG-neurotrack",
+    "version": "codebase-memory-mcp 0.11.0"
+  },
+  "runtime_backend": {
+    "arm": "search_code",
+    "backend": "codebase-memory",
+    "project": "tmp-tmp.vuNTZpUoIG-neurotrack",
+    "searches": [
+      {
+        "arm": "search_code",
+        "candidates_returned": 0,
+        "duplicate_nodes_collapsed": 0,
+        "duration_ms": 3961,
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 0,
+        "output_truncated": false,
+        "project": "tmp-tmp.vuNTZpUoIG-neurotrack",
+        "queries": [
+          {
+            "directory_limit": 0,
+            "format": "json",
+            "max_output_tokens": 20000,
+            "mode": "compact",
+            "pattern": "get_medication_history",
+            "project": "tmp-tmp.vuNTZpUoIG-neurotrack",
+            "raw_limit": 0,
+            "regex": false,
+            "result_limit": 104
+          }
+        ],
+        "raw_nodes_considered": 0,
+        "raw_nodes_observed": 0,
+        "raw_nodes_without_source": 0,
+        "search_code_pattern": "get_medication_history",
+        "search_code_result_limit": 104
+      },
+      {
+        "arm": "search_code",
+        "candidates_returned": 0,
+        "duplicate_nodes_collapsed": 0,
+        "duration_ms": 280,
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 0,
+        "output_truncated": false,
+        "project": "tmp-tmp.vuNTZpUoIG-neurotrack",
+        "queries": [
+          {
+            "directory_limit": 0,
+            "format": "json",
+            "max_output_tokens": 20000,
+            "mode": "compact",
+            "pattern": "get_medication_history",
+            "project": "tmp-tmp.vuNTZpUoIG-neurotrack",
+            "raw_limit": 0,
+            "regex": false,
+            "result_limit": 160
+          }
+        ],
+        "raw_nodes_considered": 0,
+        "raw_nodes_observed": 0,
+        "raw_nodes_without_source": 0,
+        "search_code_pattern": "get_medication_history",
+        "search_code_result_limit": 160
+      },
+      {
+        "arm": "search_code",
+        "candidates_returned": 0,
+        "duplicate_nodes_collapsed": 0,
+        "duration_ms": 281,
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 0,
+        "output_truncated": false,
+        "project": "tmp-tmp.vuNTZpUoIG-neurotrack",
+        "queries": [
+          {
+            "directory_limit": 0,
+            "format": "json",
+            "max_output_tokens": 20000,
+            "mode": "compact",
+            "pattern": "get_medication_history",
+            "project": "tmp-tmp.vuNTZpUoIG-neurotrack",
+            "raw_limit": 0,
+            "regex": false,
+            "result_limit": 212
+          }
+        ],
+        "raw_nodes_considered": 0,
+        "raw_nodes_observed": 0,
+        "raw_nodes_without_source": 0,
+        "search_code_pattern": "get_medication_history",
+        "search_code_result_limit": 212
+      },
+      {
+        "arm": "search_code",
+        "candidates_returned": 0,
+        "duplicate_nodes_collapsed": 0,
+        "duration_ms": 280,
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 0,
+        "output_truncated": false,
+        "project": "tmp-tmp.vuNTZpUoIG-neurotrack",
+        "queries": [
+          {
+            "directory_limit": 0,
+            "format": "json",
+            "max_output_tokens": 20000,
+            "mode": "compact",
+            "pattern": "get_medication_history",
+            "project": "tmp-tmp.vuNTZpUoIG-neurotrack",
+            "raw_limit": 0,
+            "regex": false,
+            "result_limit": 104
+          }
+        ],
+        "raw_nodes_considered": 0,
+        "raw_nodes_observed": 0,
+        "raw_nodes_without_source": 0,
+        "search_code_pattern": "get_medication_history",
+        "search_code_result_limit": 104
+      }
+    ],
+    "tool_calls": [
+      {
+        "arguments": {
+          "directory_limit": 0,
+          "format": "json",
+          "max_output_tokens": 20000,
+          "mode": "compact",
+          "pattern": "get_medication_history",
+          "project": "tmp-tmp.vuNTZpUoIG-neurotrack",
+          "raw_limit": 0,
+          "regex": false,
+          "result_limit": 104
+        },
+        "duration_ms": 281,
+        "is_error": false,
+        "tool": "search_code"
+      },
+      {
+        "arguments": {
+          "directory_limit": 0,
+          "format": "json",
+          "max_output_tokens": 20000,
+          "mode": "compact",
+          "pattern": "get_medication_history",
+          "project": "tmp-tmp.vuNTZpUoIG-neurotrack",
+          "raw_limit": 0,
+          "regex": false,
+          "result_limit": 160
+        },
+        "duration_ms": 279,
+        "is_error": false,
+        "tool": "search_code"
+      },
+      {
+        "arguments": {
+          "directory_limit": 0,
+          "format": "json",
+          "max_output_tokens": 20000,
+          "mode": "compact",
+          "pattern": "get_medication_history",
+          "project": "tmp-tmp.vuNTZpUoIG-neurotrack",
+          "raw_limit": 0,
+          "regex": false,
+          "result_limit": 212
+        },
+        "duration_ms": 281,
+        "is_error": false,
+        "tool": "search_code"
+      },
+      {
+        "arguments": {
+          "directory_limit": 0,
+          "format": "json",
+          "max_output_tokens": 20000,
+          "mode": "compact",
+          "pattern": "get_medication_history",
+          "project": "tmp-tmp.vuNTZpUoIG-neurotrack",
+          "raw_limit": 0,
+          "regex": false,
+          "result_limit": 104
+        },
+        "duration_ms": 280,
+        "is_error": false,
+        "tool": "search_code"
+      }
+    ]
+  },
+  "schema_version": 1
+}

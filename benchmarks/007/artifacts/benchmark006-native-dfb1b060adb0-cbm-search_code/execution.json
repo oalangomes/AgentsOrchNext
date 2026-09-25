@@ -1,0 +1,4258 @@
+{
+  "benchmark": "007-codebase-memory-external-code-intelligence-v1",
+  "context_needs": [
+    {
+      "demand_id": "demand_51b883dca9dba3d8",
+      "derivation": {
+        "owner": "benchmark-boundary-fixture",
+        "source": "benchmarks/006/demand.txt"
+      },
+      "evidence_refs": [],
+      "id": "benchmark006-native-implementation",
+      "kind": "code",
+      "lifecycle_instance_id": "lifecycle_3dcfa96345dbf5ac",
+      "provenance": {
+        "benchmark_role": "implementation",
+        "derived_from": "frozen-demand"
+      },
+      "requirement": "required",
+      "schema_version": 3,
+      "semantics": {
+        "objective": "Reuse the existing services and abstractions without creating a parallel architecture or data-access shortcut.",
+        "question": "Which existing services and abstractions should be reused to implement the read-only get_medication_history capability?",
+        "satisfaction": {
+          "min_alignment_score": 0.45,
+          "minimum_relevant": 1,
+          "priority": 100,
+          "required_capabilities": [
+            "implementation"
+          ],
+          "target": 2
+        },
+        "scope": {
+          "path_refs": [],
+          "repository_refs": [],
+          "scope_ref": "stage_88b99db6ab7514c1"
+        },
+        "subject": "get_medication_history"
+      },
+      "stage_instance_id": "stage_88b99db6ab7514c1",
+      "status": "unresolved"
+    },
+    {
+      "demand_id": "demand_51b883dca9dba3d8",
+      "derivation": {
+        "owner": "benchmark-boundary-fixture",
+        "source": "benchmarks/006/demand.txt"
+      },
+      "evidence_refs": [],
+      "id": "benchmark006-native-tests",
+      "kind": "tests",
+      "lifecycle_instance_id": "lifecycle_3dcfa96345dbf5ac",
+      "provenance": {
+        "benchmark_role": "tests",
+        "derived_from": "frozen-demand"
+      },
+      "requirement": "required",
+      "schema_version": 3,
+      "semantics": {
+        "objective": "Implement the tests needed to cover expected behavior, including authorization, filters, and relevant limits.",
+        "question": "Which existing tests and test patterns cover authorization, filters, and relevant limits for get_medication_history?",
+        "satisfaction": {
+          "min_alignment_score": 0.45,
+          "minimum_relevant": 1,
+          "priority": 90,
+          "required_capabilities": [],
+          "target": 1
+        },
+        "scope": {
+          "path_refs": [],
+          "repository_refs": [],
+          "scope_ref": "stage_88b99db6ab7514c1"
+        },
+        "subject": "tests for get_medication_history"
+      },
+      "stage_instance_id": "stage_88b99db6ab7514c1",
+      "status": "unresolved"
+    }
+  ],
+  "controls": {
+    "candidate_acquisition": "codebase-memory.search_code",
+    "codebase_memory_representation": "tree-sitter-plus-hybrid-lsp-persistent-knowledge-graph",
+    "comparison_scope": "system-level",
+    "configured_providers": [
+      "solr-knowledge",
+      "repository-knowledge",
+      "github-issues"
+    ],
+    "context_projection_tokens": 24000,
+    "ground_truth_available_to_runtime": false,
+    "inference_configured": false,
+    "legacy_max_query_terms": 20,
+    "max_candidates": 100,
+    "max_candidates_per_provider": 80,
+    "max_candidates_per_provider_semantics": "request-global cumulative per-provider admission limit",
+    "max_candidates_semantics": "request-global candidate admission limit",
+    "max_evidence": 30,
+    "max_targeted_passes": 1,
+    "native_coordinator_max_query_signals": 16,
+    "native_follow_up_enabled": true,
+    "native_follow_up_max_inference_attempts": 1,
+    "native_follow_up_max_observed_signals_per_pass": 4,
+    "native_follow_up_max_planning_signals": 16,
+    "native_follow_up_strategy": "deterministic",
+    "native_initial_max_query_signals": 16,
+    "projection_fingerprint": "sha256:e20b32f6bca90b407f04f9c63e6f5de35aac4672bd3254d2cca411e0cea3f7ec",
+    "projection_v3_role": "frozen Benchmark 006 harness control only; Codebase Memory does not consume AgentsOrch Projection v3",
+    "projection_version": "3"
+  },
+  "final_state": {
+    "context_needs": [
+      {
+        "demand_id": "demand_51b883dca9dba3d8",
+        "derivation": {
+          "owner": "benchmark-boundary-fixture",
+          "source": "benchmarks/006/demand.txt"
+        },
+        "evidence_refs": [],
+        "id": "benchmark006-native-implementation",
+        "kind": "code",
+        "lifecycle_instance_id": "lifecycle_3dcfa96345dbf5ac",
+        "provenance": {
+          "benchmark_role": "implementation",
+          "derived_from": "frozen-demand"
+        },
+        "requirement": "required",
+        "schema_version": 3,
+        "semantics": {
+          "objective": "Reuse the existing services and abstractions without creating a parallel architecture or data-access shortcut.",
+          "question": "Which existing services and abstractions should be reused to implement the read-only get_medication_history capability?",
+          "satisfaction": {
+            "min_alignment_score": 0.45,
+            "minimum_relevant": 1,
+            "priority": 100,
+            "required_capabilities": [
+              "implementation"
+            ],
+            "target": 2
+          },
+          "scope": {
+            "path_refs": [],
+            "repository_refs": [],
+            "scope_ref": "stage_88b99db6ab7514c1"
+          },
+          "subject": "get_medication_history"
+        },
+        "stage_instance_id": "stage_88b99db6ab7514c1",
+        "status": "unresolved"
+      },
+      {
+        "demand_id": "demand_51b883dca9dba3d8",
+        "derivation": {
+          "owner": "benchmark-boundary-fixture",
+          "source": "benchmarks/006/demand.txt"
+        },
+        "evidence_refs": [],
+        "id": "benchmark006-native-tests",
+        "kind": "tests",
+        "lifecycle_instance_id": "lifecycle_3dcfa96345dbf5ac",
+        "provenance": {
+          "benchmark_role": "tests",
+          "derived_from": "frozen-demand"
+        },
+        "requirement": "required",
+        "schema_version": 3,
+        "semantics": {
+          "objective": "Implement the tests needed to cover expected behavior, including authorization, filters, and relevant limits.",
+          "question": "Which existing tests and test patterns cover authorization, filters, and relevant limits for get_medication_history?",
+          "satisfaction": {
+            "min_alignment_score": 0.45,
+            "minimum_relevant": 1,
+            "priority": 90,
+            "required_capabilities": [],
+            "target": 1
+          },
+          "scope": {
+            "path_refs": [],
+            "repository_refs": [],
+            "scope_ref": "stage_88b99db6ab7514c1"
+          },
+          "subject": "tests for get_medication_history"
+        },
+        "stage_instance_id": "stage_88b99db6ab7514c1",
+        "status": "unresolved"
+      }
+    ],
+    "context_view": null,
+    "demand_status": "active",
+    "execution_envelope_produced": false,
+    "execution_recorded_events": 0,
+    "execution_result_produced": false,
+    "executor_calls": 0,
+    "forbidden_lifecycle_events": [],
+    "stage_block_reasons": [
+      "unresolved_context"
+    ],
+    "stage_instances": [
+      {
+        "created_at": "2026-09-25T02:17:15.648387+00:00",
+        "id": "stage_88b99db6ab7514c1",
+        "lifecycle_instance_id": "lifecycle_3dcfa96345dbf5ac",
+        "stage_id": "benchmark-context-resolution",
+        "status": "blocked",
+        "visit": 1
+      }
+    ]
+  },
+  "identity": {
+    "agentsorch_commit": "94978e66005ddff0cbbc46260d2f601a935d9edb",
+    "codebase_memory_arm": "search_code",
+    "codebase_memory_project": "tmp-tmp.vuNTZpUoIG-neurotrack",
+    "codebase_memory_version": "codebase-memory-mcp 0.11.0",
+    "context_need_fixture_checksum": "sha256:0c6db3843542f8545f71d2578290a5608cff1891066f8d2e36eef8e08680aa48",
+    "corpus_checksum": "f5f8bdf0512db7b4c932ce404ffa07f296e5036aa8b8fd7e10fad509cf5496e4",
+    "corpus_path": "/tmp/tmp.vuNTZpUoIG/neurotrack",
+    "corpus_repository": "oalangomes/NeuroTrack_MS",
+    "corpus_revision": "74ce3244956a65baed61f1dae6f498cb2be4f3b7",
+    "temporary_config_checksum": "sha256:52bd5702be198ed613bfbaef2998f32c893e74b10ed7edbcd50e775c3959bd42",
+    "treatment_backend": "codebase-memory"
+  },
+  "passive_observation": {
+    "boundary": "ContextResolver.resolve_input",
+    "follow_up_outcomes": [],
+    "follow_up_query_planning_inputs": [],
+    "initial_query_planning_inputs": [
+      {
+        "allowed_governed_context_refs": [],
+        "context_need_ref": "benchmark006-native-implementation",
+        "explicit_references": [],
+        "need_semantics": {
+          "objective": "Reuse the existing services and abstractions without creating a parallel architecture or data-access shortcut.",
+          "question": "Which existing services and abstractions should be reused to implement the read-only get_medication_history capability?",
+          "satisfaction": {
+            "min_alignment_score": 0.45,
+            "minimum_relevant": 1,
+            "priority": 100,
+            "required_capabilities": [
+              "implementation"
+            ],
+            "target": 2
+          },
+          "scope": {
+            "path_refs": [],
+            "repository_refs": [],
+            "scope_ref": "stage_88b99db6ab7514c1"
+          },
+          "subject": "get_medication_history"
+        },
+        "observed_signals": [],
+        "pass_index": 0,
+        "prior_pass_evidence_refs": [],
+        "requested_identifiers": [],
+        "schema_version": 1
+      },
+      {
+        "allowed_governed_context_refs": [],
+        "context_need_ref": "benchmark006-native-tests",
+        "explicit_references": [],
+        "need_semantics": {
+          "objective": "Implement the tests needed to cover expected behavior, including authorization, filters, and relevant limits.",
+          "question": "Which existing tests and test patterns cover authorization, filters, and relevant limits for get_medication_history?",
+          "satisfaction": {
+            "min_alignment_score": 0.45,
+            "minimum_relevant": 1,
+            "priority": 90,
+            "required_capabilities": [],
+            "target": 1
+          },
+          "scope": {
+            "path_refs": [],
+            "repository_refs": [],
+            "scope_ref": "stage_88b99db6ab7514c1"
+          },
+          "subject": "tests for get_medication_history"
+        },
+        "observed_signals": [],
+        "pass_index": 0,
+        "prior_pass_evidence_refs": [],
+        "requested_identifiers": [],
+        "schema_version": 1
+      }
+    ],
+    "initial_query_plans": [
+      {
+        "context_need_ref": "benchmark006-native-implementation",
+        "id": "context-query-plan:bcc22d4dfb8f622af1a22c2d9d84ff9aaccf197d8bc09f9b27e3f35782ce90c5",
+        "input_digest": "sha256:bcc22d4dfb8f622af1a22c2d9d84ff9aaccf197d8bc09f9b27e3f35782ce90c5",
+        "provenance": {
+          "inference_request_ref": "",
+          "inference_result_ref": "",
+          "input_refs": [
+            "context-need:benchmark006-native-implementation",
+            "query-planning-input:bcc22d4dfb8f622af1a22c2d9d84ff9aaccf197d8bc09f9b27e3f35782ce90c5"
+          ],
+          "source": "deterministic",
+          "validation_ref": ""
+        },
+        "query": {
+          "exact_terms": [],
+          "hints": [],
+          "references": [],
+          "semantic_terms": [
+            "get_medication_history",
+            "existing services",
+            "Which existing",
+            "be reused",
+            "Which existing services",
+            "data-access shortcut",
+            "medication",
+            "history"
+          ],
+          "signals": [
+            {
+              "classification": "semantic_term",
+              "derived_from": null,
+              "origin": "context_need_subject",
+              "priority": 96,
+              "protected": false,
+              "required": false,
+              "section": "exact_reference",
+              "signals": [
+                "explicit_identifier",
+                "also_from_user",
+                "budget_protected"
+              ],
+              "source": "user",
+              "type": "semantic",
+              "value": "get_medication_history",
+              "weight": 0.96
+            },
+            {
+              "classification": "functional_objective",
+              "derived_from": null,
+              "origin": "context_need_question",
+              "priority": 95,
+              "protected": false,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "functional_objective",
+                "multiword_concept",
+                "same_paragraph_as_identifier",
+                "also_from_user"
+              ],
+              "source": "user",
+              "type": "semantic",
+              "value": "existing services",
+              "weight": 0.95
+            },
+            {
+              "classification": "functional_objective",
+              "derived_from": null,
+              "origin": "context_need_question",
+              "priority": 95,
+              "protected": false,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "functional_objective",
+                "multiword_concept",
+                "same_paragraph_as_identifier"
+              ],
+              "source": "user",
+              "type": "semantic",
+              "value": "Which existing",
+              "weight": 0.95
+            },
+            {
+              "classification": "functional_objective",
+              "derived_from": null,
+              "origin": "context_need_question",
+              "priority": 95,
+              "protected": false,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "functional_objective",
+                "multiword_concept",
+                "same_paragraph_as_identifier"
+              ],
+              "source": "user",
+              "type": "semantic",
+              "value": "be reused",
+              "weight": 0.95
+            },
+            {
+              "classification": "functional_objective",
+              "derived_from": null,
+              "origin": "context_need_question",
+              "priority": 94,
+              "protected": false,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "functional_objective",
+                "multiword_concept",
+                "same_paragraph_as_identifier"
+              ],
+              "source": "user",
+              "type": "semantic",
+              "value": "Which existing services",
+              "weight": 0.94
+            },
+            {
+              "classification": "functional_objective",
+              "derived_from": null,
+              "origin": "context_need_objective",
+              "priority": 93,
+              "protected": false,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "functional_objective",
+                "multiword_concept"
+              ],
+              "source": "user",
+              "type": "semantic",
+              "value": "data-access shortcut",
+              "weight": 0.93
+            },
+            {
+              "classification": "semantic_term",
+              "derived_from": "get_medication_history",
+              "origin": "context_need_subject",
+              "priority": 72,
+              "protected": true,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "identifier_derived",
+                "also_from_identifier_derived",
+                "budget_protected"
+              ],
+              "source": "identifier_derived",
+              "type": "semantic",
+              "value": "medication",
+              "weight": 0.72
+            },
+            {
+              "classification": "semantic_term",
+              "derived_from": "get_medication_history",
+              "origin": "context_need_subject",
+              "priority": 72,
+              "protected": true,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "identifier_derived",
+                "also_from_identifier_derived",
+                "budget_protected"
+              ],
+              "source": "identifier_derived",
+              "type": "semantic",
+              "value": "history",
+              "weight": 0.72
+            }
+          ]
+        },
+        "schema_version": 3,
+        "signal_groups": [
+          {
+            "derived_from": [
+              "get_medication_history"
+            ],
+            "id": "context-need-semantic:0:0:6",
+            "operator": "all",
+            "pass_index": 0,
+            "signal_indexes": [
+              6,
+              7
+            ],
+            "source_refs": [
+              "context-need:benchmark006-native-implementation"
+            ]
+          },
+          {
+            "derived_from": [],
+            "id": "need-broad:0",
+            "operator": "any",
+            "pass_index": 0,
+            "signal_indexes": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "source_refs": [
+              "context-need:benchmark006-native-implementation"
+            ]
+          }
+        ],
+        "signal_provenance": [
+          {
+            "grounding": "ungrounded",
+            "grounding_evidence_ref": null,
+            "knowledge_kind": "planner_inferred_alias",
+            "pass_index": 0,
+            "signal_index": 0,
+            "source_ref": "context-need:benchmark006-native-implementation"
+          },
+          {
+            "grounding": "ungrounded",
+            "grounding_evidence_ref": null,
+            "knowledge_kind": "planner_inferred_alias",
+            "pass_index": 0,
+            "signal_index": 1,
+            "source_ref": "context-need:benchmark006-native-implementation"
+          },
+          {
+            "grounding": "ungrounded",
+            "grounding_evidence_ref": null,
+            "knowledge_kind": "planner_inferred_alias",
+            "pass_index": 0,
+            "signal_index": 2,
+            "source_ref": "context-need:benchmark006-native-implementation"
+          },
+          {
+            "grounding": "ungrounded",
+            "grounding_evidence_ref": null,
+            "knowledge_kind": "planner_inferred_alias",
+            "pass_index": 0,
+            "signal_index": 3,
+            "source_ref": "context-need:benchmark006-native-implementation"
+          },
+          {
+            "grounding": "ungrounded",
+            "grounding_evidence_ref": null,
+            "knowledge_kind": "planner_inferred_alias",
+            "pass_index": 0,
+            "signal_index": 4,
+            "source_ref": "context-need:benchmark006-native-implementation"
+          },
+          {
+            "grounding": "ungrounded",
+            "grounding_evidence_ref": null,
+            "knowledge_kind": "planner_inferred_alias",
+            "pass_index": 0,
+            "signal_index": 5,
+            "source_ref": "context-need:benchmark006-native-implementation"
+          },
+          {
+            "grounding": "ungrounded",
+            "grounding_evidence_ref": null,
+            "knowledge_kind": "context_need_semantic",
+            "pass_index": 0,
+            "signal_index": 6,
+            "source_ref": "context-need:benchmark006-native-implementation"
+          },
+          {
+            "grounding": "ungrounded",
+            "grounding_evidence_ref": null,
+            "knowledge_kind": "context_need_semantic",
+            "pass_index": 0,
+            "signal_index": 7,
+            "source_ref": "context-need:benchmark006-native-implementation"
+          }
+        ],
+        "strategy": {
+          "deterministic_fallback_allowed": false,
+          "fallback_cause": null,
+          "inference_fallback_on": [],
+          "reason": "explicit deterministic strategy",
+          "requested": "deterministic",
+          "selected": "deterministic"
+        }
+      },
+      {
+        "context_need_ref": "benchmark006-native-tests",
+        "id": "context-query-plan:4d625941d2e643ff425eb22c04188785684f6466aebe36d82cd4b8bfead1c710",
+        "input_digest": "sha256:4d625941d2e643ff425eb22c04188785684f6466aebe36d82cd4b8bfead1c710",
+        "provenance": {
+          "inference_request_ref": "",
+          "inference_result_ref": "",
+          "input_refs": [
+            "context-need:benchmark006-native-tests",
+            "query-planning-input:4d625941d2e643ff425eb22c04188785684f6466aebe36d82cd4b8bfead1c710"
+          ],
+          "source": "deterministic",
+          "validation_ref": ""
+        },
+        "query": {
+          "exact_terms": [],
+          "hints": [],
+          "references": [],
+          "semantic_terms": [
+            "get_medication_history",
+            "cover authorization",
+            "relevant limits",
+            "existing tests",
+            "patterns cover",
+            "Which existing",
+            "medication",
+            "history"
+          ],
+          "signals": [
+            {
+              "classification": "semantic_term",
+              "derived_from": null,
+              "origin": "context_need_subject",
+              "priority": 96,
+              "protected": false,
+              "required": false,
+              "section": "exact_reference",
+              "signals": [
+                "explicit_identifier",
+                "also_from_user",
+                "budget_protected"
+              ],
+              "source": "user",
+              "type": "semantic",
+              "value": "get_medication_history",
+              "weight": 0.96
+            },
+            {
+              "classification": "functional_objective",
+              "derived_from": null,
+              "origin": "context_need_question",
+              "priority": 95,
+              "protected": false,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "functional_objective",
+                "multiword_concept",
+                "same_paragraph_as_identifier"
+              ],
+              "source": "user",
+              "type": "semantic",
+              "value": "cover authorization",
+              "weight": 0.95
+            },
+            {
+              "classification": "functional_objective",
+              "derived_from": null,
+              "origin": "context_need_question",
+              "priority": 95,
+              "protected": false,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "functional_objective",
+                "multiword_concept",
+                "same_paragraph_as_identifier",
+                "also_from_user"
+              ],
+              "source": "user",
+              "type": "semantic",
+              "value": "relevant limits",
+              "weight": 0.95
+            },
+            {
+              "classification": "functional_objective",
+              "derived_from": null,
+              "origin": "context_need_question",
+              "priority": 95,
+              "protected": false,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "functional_objective",
+                "multiword_concept",
+                "same_paragraph_as_identifier"
+              ],
+              "source": "user",
+              "type": "semantic",
+              "value": "existing tests",
+              "weight": 0.95
+            },
+            {
+              "classification": "functional_objective",
+              "derived_from": null,
+              "origin": "context_need_question",
+              "priority": 95,
+              "protected": false,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "functional_objective",
+                "multiword_concept",
+                "same_paragraph_as_identifier"
+              ],
+              "source": "user",
+              "type": "semantic",
+              "value": "patterns cover",
+              "weight": 0.95
+            },
+            {
+              "classification": "functional_objective",
+              "derived_from": null,
+              "origin": "context_need_question",
+              "priority": 95,
+              "protected": false,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "functional_objective",
+                "multiword_concept",
+                "same_paragraph_as_identifier"
+              ],
+              "source": "user",
+              "type": "semantic",
+              "value": "Which existing",
+              "weight": 0.95
+            },
+            {
+              "classification": "semantic_term",
+              "derived_from": "get_medication_history",
+              "origin": "context_need_subject",
+              "priority": 72,
+              "protected": true,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "identifier_derived",
+                "also_from_identifier_derived",
+                "budget_protected"
+              ],
+              "source": "identifier_derived",
+              "type": "semantic",
+              "value": "medication",
+              "weight": 0.72
+            },
+            {
+              "classification": "semantic_term",
+              "derived_from": "get_medication_history",
+              "origin": "context_need_subject",
+              "priority": 72,
+              "protected": true,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "identifier_derived",
+                "also_from_identifier_derived",
+                "budget_protected"
+              ],
+              "source": "identifier_derived",
+              "type": "semantic",
+              "value": "history",
+              "weight": 0.72
+            }
+          ]
+        },
+        "schema_version": 3,
+        "signal_groups": [
+          {
+            "derived_from": [
+              "get_medication_history"
+            ],
+            "id": "need-protected-derived:0:0:6",
+            "operator": "all",
+            "pass_index": 0,
+            "signal_indexes": [
+              6,
+              7
+            ],
+            "source_refs": [
+              "context-need:benchmark006-native-tests"
+            ]
+          },
+          {
+            "derived_from": [],
+            "id": "need-broad:0",
+            "operator": "any",
+            "pass_index": 0,
+            "signal_indexes": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "source_refs": [
+              "context-need:benchmark006-native-tests"
+            ]
+          }
+        ],
+        "signal_provenance": [
+          {
+            "grounding": "ungrounded",
+            "grounding_evidence_ref": null,
+            "knowledge_kind": "planner_inferred_alias",
+            "pass_index": 0,
+            "signal_index": 0,
+            "source_ref": "context-need:benchmark006-native-tests"
+          },
+          {
+            "grounding": "ungrounded",
+            "grounding_evidence_ref": null,
+            "knowledge_kind": "planner_inferred_alias",
+            "pass_index": 0,
+            "signal_index": 1,
+            "source_ref": "context-need:benchmark006-native-tests"
+          },
+          {
+            "grounding": "ungrounded",
+            "grounding_evidence_ref": null,
+            "knowledge_kind": "planner_inferred_alias",
+            "pass_index": 0,
+            "signal_index": 2,
+            "source_ref": "context-need:benchmark006-native-tests"
+          },
+          {
+            "grounding": "ungrounded",
+            "grounding_evidence_ref": null,
+            "knowledge_kind": "planner_inferred_alias",
+            "pass_index": 0,
+            "signal_index": 3,
+            "source_ref": "context-need:benchmark006-native-tests"
+          },
+          {
+            "grounding": "ungrounded",
+            "grounding_evidence_ref": null,
+            "knowledge_kind": "planner_inferred_alias",
+            "pass_index": 0,
+            "signal_index": 4,
+            "source_ref": "context-need:benchmark006-native-tests"
+          },
+          {
+            "grounding": "ungrounded",
+            "grounding_evidence_ref": null,
+            "knowledge_kind": "planner_inferred_alias",
+            "pass_index": 0,
+            "signal_index": 5,
+            "source_ref": "context-need:benchmark006-native-tests"
+          },
+          {
+            "grounding": "ungrounded",
+            "grounding_evidence_ref": null,
+            "knowledge_kind": "planner_inferred_alias",
+            "pass_index": 0,
+            "signal_index": 6,
+            "source_ref": "context-need:benchmark006-native-tests"
+          },
+          {
+            "grounding": "ungrounded",
+            "grounding_evidence_ref": null,
+            "knowledge_kind": "planner_inferred_alias",
+            "pass_index": 0,
+            "signal_index": 7,
+            "source_ref": "context-need:benchmark006-native-tests"
+          }
+        ],
+        "strategy": {
+          "deterministic_fallback_allowed": false,
+          "fallback_cause": null,
+          "inference_fallback_on": [],
+          "reason": "explicit deterministic strategy",
+          "requested": "deterministic",
+          "selected": "deterministic"
+        }
+      }
+    ],
+    "producer": "ConfiguredLifecycleRuntime",
+    "production_persisted": false,
+    "source": "passive benchmark observation"
+  },
+  "production_audits": {
+    "context_query_plans": [
+      {
+        "kind": "context_query_plan",
+        "plan": {
+          "context_need_ref": "benchmark006-native-tests",
+          "id": "context-query-plan:4d625941d2e643ff425eb22c04188785684f6466aebe36d82cd4b8bfead1c710",
+          "input_digest": "sha256:4d625941d2e643ff425eb22c04188785684f6466aebe36d82cd4b8bfead1c710",
+          "provenance": {
+            "inference_request_ref": "",
+            "inference_result_ref": "",
+            "input_refs": [
+              "context-need:benchmark006-native-tests",
+              "query-planning-input:4d625941d2e643ff425eb22c04188785684f6466aebe36d82cd4b8bfead1c710"
+            ],
+            "source": "deterministic",
+            "validation_ref": ""
+          },
+          "query": {
+            "exact_terms": [],
+            "hints": [],
+            "references": [],
+            "semantic_terms": [
+              "get_medication_history",
+              "cover authorization",
+              "relevant limits",
+              "existing tests",
+              "patterns cover",
+              "Which existing",
+              "medication",
+              "history"
+            ],
+            "signals": [
+              {
+                "classification": "semantic_term",
+                "derived_from": null,
+                "origin": "context_need_subject",
+                "priority": 96,
+                "protected": false,
+                "required": false,
+                "section": "exact_reference",
+                "signals": [
+                  "explicit_identifier",
+                  "also_from_user",
+                  "budget_protected"
+                ],
+                "source": "user",
+                "type": "semantic",
+                "value": "get_medication_history",
+                "weight": 0.96
+              },
+              {
+                "classification": "functional_objective",
+                "derived_from": null,
+                "origin": "context_need_question",
+                "priority": 95,
+                "protected": false,
+                "required": false,
+                "section": "functional_objective",
+                "signals": [
+                  "functional_objective",
+                  "multiword_concept",
+                  "same_paragraph_as_identifier"
+                ],
+                "source": "user",
+                "type": "semantic",
+                "value": "cover authorization",
+                "weight": 0.95
+              },
+              {
+                "classification": "functional_objective",
+                "derived_from": null,
+                "origin": "context_need_question",
+                "priority": 95,
+                "protected": false,
+                "required": false,
+                "section": "functional_objective",
+                "signals": [
+                  "functional_objective",
+                  "multiword_concept",
+                  "same_paragraph_as_identifier",
+                  "also_from_user"
+                ],
+                "source": "user",
+                "type": "semantic",
+                "value": "relevant limits",
+                "weight": 0.95
+              },
+              {
+                "classification": "functional_objective",
+                "derived_from": null,
+                "origin": "context_need_question",
+                "priority": 95,
+                "protected": false,
+                "required": false,
+                "section": "functional_objective",
+                "signals": [
+                  "functional_objective",
+                  "multiword_concept",
+                  "same_paragraph_as_identifier"
+                ],
+                "source": "user",
+                "type": "semantic",
+                "value": "existing tests",
+                "weight": 0.95
+              },
+              {
+                "classification": "functional_objective",
+                "derived_from": null,
+                "origin": "context_need_question",
+                "priority": 95,
+                "protected": false,
+                "required": false,
+                "section": "functional_objective",
+                "signals": [
+                  "functional_objective",
+                  "multiword_concept",
+                  "same_paragraph_as_identifier"
+                ],
+                "source": "user",
+                "type": "semantic",
+                "value": "patterns cover",
+                "weight": 0.95
+              },
+              {
+                "classification": "functional_objective",
+                "derived_from": null,
+                "origin": "context_need_question",
+                "priority": 95,
+                "protected": false,
+                "required": false,
+                "section": "functional_objective",
+                "signals": [
+                  "functional_objective",
+                  "multiword_concept",
+                  "same_paragraph_as_identifier"
+                ],
+                "source": "user",
+                "type": "semantic",
+                "value": "Which existing",
+                "weight": 0.95
+              },
+              {
+                "classification": "semantic_term",
+                "derived_from": "get_medication_history",
+                "origin": "context_need_subject",
+                "priority": 72,
+                "protected": true,
+                "required": false,
+                "section": "functional_objective",
+                "signals": [
+                  "identifier_derived",
+                  "also_from_identifier_derived",
+                  "budget_protected"
+                ],
+                "source": "identifier_derived",
+                "type": "semantic",
+                "value": "medication",
+                "weight": 0.72
+              },
+              {
+                "classification": "semantic_term",
+                "derived_from": "get_medication_history",
+                "origin": "context_need_subject",
+                "priority": 72,
+                "protected": true,
+                "required": false,
+                "section": "functional_objective",
+                "signals": [
+                  "identifier_derived",
+                  "also_from_identifier_derived",
+                  "budget_protected"
+                ],
+                "source": "identifier_derived",
+                "type": "semantic",
+                "value": "history",
+                "weight": 0.72
+              }
+            ]
+          },
+          "schema_version": 3,
+          "signal_groups": [
+            {
+              "derived_from": [
+                "get_medication_history"
+              ],
+              "id": "need-protected-derived:0:0:6",
+              "operator": "all",
+              "pass_index": 0,
+              "signal_indexes": [
+                6,
+                7
+              ],
+              "source_refs": [
+                "context-need:benchmark006-native-tests"
+              ]
+            },
+            {
+              "derived_from": [],
+              "id": "need-broad:0",
+              "operator": "any",
+              "pass_index": 0,
+              "signal_indexes": [
+                0,
+                1,
+                2,
+                3,
+                4,
+                5
+              ],
+              "source_refs": [
+                "context-need:benchmark006-native-tests"
+              ]
+            }
+          ],
+          "signal_provenance": [
+            {
+              "grounding": "ungrounded",
+              "grounding_evidence_ref": null,
+              "knowledge_kind": "planner_inferred_alias",
+              "pass_index": 0,
+              "signal_index": 0,
+              "source_ref": "context-need:benchmark006-native-tests"
+            },
+            {
+              "grounding": "ungrounded",
+              "grounding_evidence_ref": null,
+              "knowledge_kind": "planner_inferred_alias",
+              "pass_index": 0,
+              "signal_index": 1,
+              "source_ref": "context-need:benchmark006-native-tests"
+            },
+            {
+              "grounding": "ungrounded",
+              "grounding_evidence_ref": null,
+              "knowledge_kind": "planner_inferred_alias",
+              "pass_index": 0,
+              "signal_index": 2,
+              "source_ref": "context-need:benchmark006-native-tests"
+            },
+            {
+              "grounding": "ungrounded",
+              "grounding_evidence_ref": null,
+              "knowledge_kind": "planner_inferred_alias",
+              "pass_index": 0,
+              "signal_index": 3,
+              "source_ref": "context-need:benchmark006-native-tests"
+            },
+            {
+              "grounding": "ungrounded",
+              "grounding_evidence_ref": null,
+              "knowledge_kind": "planner_inferred_alias",
+              "pass_index": 0,
+              "signal_index": 4,
+              "source_ref": "context-need:benchmark006-native-tests"
+            },
+            {
+              "grounding": "ungrounded",
+              "grounding_evidence_ref": null,
+              "knowledge_kind": "planner_inferred_alias",
+              "pass_index": 0,
+              "signal_index": 5,
+              "source_ref": "context-need:benchmark006-native-tests"
+            },
+            {
+              "grounding": "ungrounded",
+              "grounding_evidence_ref": null,
+              "knowledge_kind": "planner_inferred_alias",
+              "pass_index": 0,
+              "signal_index": 6,
+              "source_ref": "context-need:benchmark006-native-tests"
+            },
+            {
+              "grounding": "ungrounded",
+              "grounding_evidence_ref": null,
+              "knowledge_kind": "planner_inferred_alias",
+              "pass_index": 0,
+              "signal_index": 7,
+              "source_ref": "context-need:benchmark006-native-tests"
+            }
+          ],
+          "strategy": {
+            "deterministic_fallback_allowed": false,
+            "fallback_cause": null,
+            "inference_fallback_on": [],
+            "reason": "explicit deterministic strategy",
+            "requested": "deterministic",
+            "selected": "deterministic"
+          }
+        },
+        "plan_digest": "sha256:10dd61404ada3527e09d9a095ba26c1f890ab5e318125cf509860b198b46bad3",
+        "plan_ref": "context-query-plan-audit_0c2b5ca267433755",
+        "schema_version": 1
+      },
+      {
+        "kind": "context_query_plan",
+        "plan": {
+          "context_need_ref": "benchmark006-native-implementation",
+          "id": "context-query-plan:bcc22d4dfb8f622af1a22c2d9d84ff9aaccf197d8bc09f9b27e3f35782ce90c5",
+          "input_digest": "sha256:bcc22d4dfb8f622af1a22c2d9d84ff9aaccf197d8bc09f9b27e3f35782ce90c5",
+          "provenance": {
+            "inference_request_ref": "",
+            "inference_result_ref": "",
+            "input_refs": [
+              "context-need:benchmark006-native-implementation",
+              "query-planning-input:bcc22d4dfb8f622af1a22c2d9d84ff9aaccf197d8bc09f9b27e3f35782ce90c5"
+            ],
+            "source": "deterministic",
+            "validation_ref": ""
+          },
+          "query": {
+            "exact_terms": [],
+            "hints": [],
+            "references": [],
+            "semantic_terms": [
+              "get_medication_history",
+              "existing services",
+              "Which existing",
+              "be reused",
+              "Which existing services",
+              "data-access shortcut",
+              "medication",
+              "history"
+            ],
+            "signals": [
+              {
+                "classification": "semantic_term",
+                "derived_from": null,
+                "origin": "context_need_subject",
+                "priority": 96,
+                "protected": false,
+                "required": false,
+                "section": "exact_reference",
+                "signals": [
+                  "explicit_identifier",
+                  "also_from_user",
+                  "budget_protected"
+                ],
+                "source": "user",
+                "type": "semantic",
+                "value": "get_medication_history",
+                "weight": 0.96
+              },
+              {
+                "classification": "functional_objective",
+                "derived_from": null,
+                "origin": "context_need_question",
+                "priority": 95,
+                "protected": false,
+                "required": false,
+                "section": "functional_objective",
+                "signals": [
+                  "functional_objective",
+                  "multiword_concept",
+                  "same_paragraph_as_identifier",
+                  "also_from_user"
+                ],
+                "source": "user",
+                "type": "semantic",
+                "value": "existing services",
+                "weight": 0.95
+              },
+              {
+                "classification": "functional_objective",
+                "derived_from": null,
+                "origin": "context_need_question",
+                "priority": 95,
+                "protected": false,
+                "required": false,
+                "section": "functional_objective",
+                "signals": [
+                  "functional_objective",
+                  "multiword_concept",
+                  "same_paragraph_as_identifier"
+                ],
+                "source": "user",
+                "type": "semantic",
+                "value": "Which existing",
+                "weight": 0.95
+              },
+              {
+                "classification": "functional_objective",
+                "derived_from": null,
+                "origin": "context_need_question",
+                "priority": 95,
+                "protected": false,
+                "required": false,
+                "section": "functional_objective",
+                "signals": [
+                  "functional_objective",
+                  "multiword_concept",
+                  "same_paragraph_as_identifier"
+                ],
+                "source": "user",
+                "type": "semantic",
+                "value": "be reused",
+                "weight": 0.95
+              },
+              {
+                "classification": "functional_objective",
+                "derived_from": null,
+                "origin": "context_need_question",
+                "priority": 94,
+                "protected": false,
+                "required": false,
+                "section": "functional_objective",
+                "signals": [
+                  "functional_objective",
+                  "multiword_concept",
+                  "same_paragraph_as_identifier"
+                ],
+                "source": "user",
+                "type": "semantic",
+                "value": "Which existing services",
+                "weight": 0.94
+              },
+              {
+                "classification": "functional_objective",
+                "derived_from": null,
+                "origin": "context_need_objective",
+                "priority": 93,
+                "protected": false,
+                "required": false,
+                "section": "functional_objective",
+                "signals": [
+                  "functional_objective",
+                  "multiword_concept"
+                ],
+                "source": "user",
+                "type": "semantic",
+                "value": "data-access shortcut",
+                "weight": 0.93
+              },
+              {
+                "classification": "semantic_term",
+                "derived_from": "get_medication_history",
+                "origin": "context_need_subject",
+                "priority": 72,
+                "protected": true,
+                "required": false,
+                "section": "functional_objective",
+                "signals": [
+                  "identifier_derived",
+                  "also_from_identifier_derived",
+                  "budget_protected"
+                ],
+                "source": "identifier_derived",
+                "type": "semantic",
+                "value": "medication",
+                "weight": 0.72
+              },
+              {
+                "classification": "semantic_term",
+                "derived_from": "get_medication_history",
+                "origin": "context_need_subject",
+                "priority": 72,
+                "protected": true,
+                "required": false,
+                "section": "functional_objective",
+                "signals": [
+                  "identifier_derived",
+                  "also_from_identifier_derived",
+                  "budget_protected"
+                ],
+                "source": "identifier_derived",
+                "type": "semantic",
+                "value": "history",
+                "weight": 0.72
+              }
+            ]
+          },
+          "schema_version": 3,
+          "signal_groups": [
+            {
+              "derived_from": [
+                "get_medication_history"
+              ],
+              "id": "context-need-semantic:0:0:6",
+              "operator": "all",
+              "pass_index": 0,
+              "signal_indexes": [
+                6,
+                7
+              ],
+              "source_refs": [
+                "context-need:benchmark006-native-implementation"
+              ]
+            },
+            {
+              "derived_from": [],
+              "id": "need-broad:0",
+              "operator": "any",
+              "pass_index": 0,
+              "signal_indexes": [
+                0,
+                1,
+                2,
+                3,
+                4,
+                5
+              ],
+              "source_refs": [
+                "context-need:benchmark006-native-implementation"
+              ]
+            }
+          ],
+          "signal_provenance": [
+            {
+              "grounding": "ungrounded",
+              "grounding_evidence_ref": null,
+              "knowledge_kind": "planner_inferred_alias",
+              "pass_index": 0,
+              "signal_index": 0,
+              "source_ref": "context-need:benchmark006-native-implementation"
+            },
+            {
+              "grounding": "ungrounded",
+              "grounding_evidence_ref": null,
+              "knowledge_kind": "planner_inferred_alias",
+              "pass_index": 0,
+              "signal_index": 1,
+              "source_ref": "context-need:benchmark006-native-implementation"
+            },
+            {
+              "grounding": "ungrounded",
+              "grounding_evidence_ref": null,
+              "knowledge_kind": "planner_inferred_alias",
+              "pass_index": 0,
+              "signal_index": 2,
+              "source_ref": "context-need:benchmark006-native-implementation"
+            },
+            {
+              "grounding": "ungrounded",
+              "grounding_evidence_ref": null,
+              "knowledge_kind": "planner_inferred_alias",
+              "pass_index": 0,
+              "signal_index": 3,
+              "source_ref": "context-need:benchmark006-native-implementation"
+            },
+            {
+              "grounding": "ungrounded",
+              "grounding_evidence_ref": null,
+              "knowledge_kind": "planner_inferred_alias",
+              "pass_index": 0,
+              "signal_index": 4,
+              "source_ref": "context-need:benchmark006-native-implementation"
+            },
+            {
+              "grounding": "ungrounded",
+              "grounding_evidence_ref": null,
+              "knowledge_kind": "planner_inferred_alias",
+              "pass_index": 0,
+              "signal_index": 5,
+              "source_ref": "context-need:benchmark006-native-implementation"
+            },
+            {
+              "grounding": "ungrounded",
+              "grounding_evidence_ref": null,
+              "knowledge_kind": "context_need_semantic",
+              "pass_index": 0,
+              "signal_index": 6,
+              "source_ref": "context-need:benchmark006-native-implementation"
+            },
+            {
+              "grounding": "ungrounded",
+              "grounding_evidence_ref": null,
+              "knowledge_kind": "context_need_semantic",
+              "pass_index": 0,
+              "signal_index": 7,
+              "source_ref": "context-need:benchmark006-native-implementation"
+            }
+          ],
+          "strategy": {
+            "deterministic_fallback_allowed": false,
+            "fallback_cause": null,
+            "inference_fallback_on": [],
+            "reason": "explicit deterministic strategy",
+            "requested": "deterministic",
+            "selected": "deterministic"
+          }
+        },
+        "plan_digest": "sha256:a0e2909ad7a4949cd7da0801a2649ee4209ec17325ab14825def425d55d3a6a6",
+        "plan_ref": "context-query-plan-audit_59724a5d67c45291",
+        "schema_version": 1
+      }
+    ],
+    "context_resolution": {
+      "receipt": {
+        "context_need_refs": [
+          "benchmark006-native-implementation",
+          "benchmark006-native-tests"
+        ],
+        "correlation": {
+          "demand_ref": "demand_51b883dca9dba3d8",
+          "lifecycle_instance_ref": "lifecycle_3dcfa96345dbf5ac",
+          "request_ref": "context-stage_88b99db6ab7514c1",
+          "scope_ref": "",
+          "stage_instance_ref": "stage_88b99db6ab7514c1",
+          "stage_ref": "benchmark-context-resolution"
+        },
+        "durable_query_plan_refs_used": [
+          "context-query-plan-audit_0c2b5ca267433755",
+          "context-query-plan-audit_59724a5d67c45291"
+        ],
+        "kind": "context_resolution",
+        "refs": {
+          "report": "context-resolutions/context-resolution-audit_29e9427a2c7d4f3d.report.json",
+          "selected_evidence": "context-resolutions/context-resolution-audit_29e9427a2c7d4f3d.evidence.json"
+        },
+        "report_checksum": "sha256:7877154343dcf87f34e572f18ac1a08c514bfc739d450cfc17b62b79aa2e275c",
+        "report_schema_version": 2,
+        "resolution_ref": "context-resolution-audit_29e9427a2c7d4f3d",
+        "run_id": "benchmark006-native-dfb1b060adb0",
+        "schema_version": 1,
+        "selected_evidence": [],
+        "selected_evidence_checksum": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "report": {
+        "candidates": [],
+        "conflicts": [],
+        "coverage": {
+          "gaps": [
+            "benchmark006-native-implementation",
+            "benchmark006-native-tests"
+          ],
+          "requirements": [
+            {
+              "found": 0,
+              "knowledge_type": "code",
+              "minimum_relevant": 1,
+              "missing": 1,
+              "priority": 100,
+              "providers_attempted": [
+                "solr-knowledge",
+                "repository-knowledge"
+              ],
+              "reason": "no_evidence_found",
+              "required": true,
+              "requirement_id": "benchmark006-native-implementation",
+              "selected": 0,
+              "status": "gap",
+              "target": 2,
+              "targeted_retrieval": false
+            },
+            {
+              "found": 0,
+              "knowledge_type": "tests",
+              "minimum_relevant": 1,
+              "missing": 1,
+              "priority": 90,
+              "providers_attempted": [
+                "solr-knowledge",
+                "repository-knowledge"
+              ],
+              "reason": "no_evidence_found",
+              "required": true,
+              "requirement_id": "benchmark006-native-tests",
+              "selected": 0,
+              "status": "gap",
+              "target": 1,
+              "targeted_retrieval": false
+            }
+          ],
+          "satisfied": false,
+          "targeted_passes": []
+        },
+        "discarded": [],
+        "evaluations": [],
+        "generated_at": "2026-09-25T02:17:23.429263+00:00",
+        "metrics": {
+          "candidate_count": 0,
+          "conflict_count": 0,
+          "direct_reference_count": 0,
+          "discarded_count": 0,
+          "duration_ms": 4831,
+          "normalized_candidate_count": 0,
+          "provider_blocked_count": 0,
+          "provider_count": 10,
+          "provider_executed_count": 8,
+          "provider_skipped_count": 6,
+          "reference_count": 0,
+          "relationship_expansion_count": 0,
+          "relationship_not_followed_count": 0,
+          "resolution_depth_reached": 0,
+          "resolved_reference_count": 0,
+          "selected_content_chars": 0,
+          "selected_count": 0,
+          "unresolved_reference_count": 0
+        },
+        "need_resolution": {
+          "allocator": {
+            "configured_refinement_rounds": 1,
+            "initial_provider_stages": [
+              {
+                "hard_remaining_after_initial": 80,
+                "limit": 40,
+                "provider": "github-issues",
+                "unused_released": 40,
+                "used": 0
+              },
+              {
+                "hard_remaining_after_initial": 80,
+                "limit": 40,
+                "provider": "repository-knowledge",
+                "unused_released": 40,
+                "used": 0
+              },
+              {
+                "hard_remaining_after_initial": 80,
+                "limit": 40,
+                "provider": "solr-knowledge",
+                "unused_released": 40,
+                "used": 0
+              }
+            ],
+            "initial_request_stage": {
+              "hard_remaining_after_initial": 100,
+              "limit": 50,
+              "unused_released": 50,
+              "used": 0
+            },
+            "opportunities": [
+              {
+                "actual_admitted": 0,
+                "actual_calls": 0,
+                "actual_returned": 0,
+                "allowed_max_calls": null,
+                "allowed_max_candidates": 26,
+                "derivation_basis": {
+                  "follow_up_units_protected": 0,
+                  "initial_provider_stage_limit": 40,
+                  "initial_provider_stage_remaining_before": 40,
+                  "initial_request_stage_limit": 50,
+                  "initial_request_stage_remaining_before": 50,
+                  "minimum_relevant": 1,
+                  "priority": 100,
+                  "progressive_stage_enabled": true,
+                  "provider_remaining_before": 80,
+                  "provider_waiting": [
+                    "benchmark006-native-implementation",
+                    "benchmark006-native-tests"
+                  ],
+                  "request_remaining_before": 100,
+                  "request_waiting": [
+                    "benchmark006-native-implementation",
+                    "benchmark006-native-tests"
+                  ],
+                  "required": true,
+                  "requirement_weight": 2,
+                  "target": 2
+                },
+                "hard_budget_after": {
+                  "provider_remaining": 80,
+                  "provider_used": 0,
+                  "request_remaining": 100,
+                  "request_used": 0
+                },
+                "modes": [
+                  "discovery"
+                ],
+                "need": "benchmark006-native-implementation",
+                "phase": "initial_required",
+                "provider": "solr-knowledge",
+                "unused_calls_released": null,
+                "unused_released": 26
+              },
+              {
+                "actual_admitted": 0,
+                "actual_calls": 0,
+                "actual_returned": 0,
+                "allowed_max_calls": null,
+                "allowed_max_candidates": 26,
+                "derivation_basis": {
+                  "follow_up_units_protected": 0,
+                  "initial_provider_stage_limit": 40,
+                  "initial_provider_stage_remaining_before": 40,
+                  "initial_request_stage_limit": 50,
+                  "initial_request_stage_remaining_before": 50,
+                  "minimum_relevant": 1,
+                  "priority": 100,
+                  "progressive_stage_enabled": true,
+                  "provider_remaining_before": 80,
+                  "provider_waiting": [
+                    "benchmark006-native-implementation",
+                    "benchmark006-native-tests"
+                  ],
+                  "request_remaining_before": 100,
+                  "request_waiting": [
+                    "benchmark006-native-implementation",
+                    "benchmark006-native-tests"
+                  ],
+                  "required": true,
+                  "requirement_weight": 2,
+                  "target": 2
+                },
+                "hard_budget_after": {
+                  "provider_remaining": 80,
+                  "provider_used": 0,
+                  "request_remaining": 100,
+                  "request_used": 0
+                },
+                "modes": [
+                  "discovery"
+                ],
+                "need": "benchmark006-native-implementation",
+                "phase": "initial_required",
+                "provider": "repository-knowledge",
+                "unused_calls_released": null,
+                "unused_released": 26
+              },
+              {
+                "actual_admitted": 0,
+                "actual_calls": 0,
+                "actual_returned": 0,
+                "allowed_max_calls": null,
+                "allowed_max_candidates": 40,
+                "derivation_basis": {
+                  "follow_up_units_protected": 0,
+                  "initial_provider_stage_limit": 40,
+                  "initial_provider_stage_remaining_before": 40,
+                  "initial_request_stage_limit": 50,
+                  "initial_request_stage_remaining_before": 50,
+                  "minimum_relevant": 1,
+                  "priority": 90,
+                  "progressive_stage_enabled": true,
+                  "provider_remaining_before": 80,
+                  "provider_waiting": [
+                    "benchmark006-native-tests"
+                  ],
+                  "request_remaining_before": 100,
+                  "request_waiting": [
+                    "benchmark006-native-tests"
+                  ],
+                  "required": true,
+                  "requirement_weight": 1,
+                  "target": 1
+                },
+                "hard_budget_after": {
+                  "provider_remaining": 80,
+                  "provider_used": 0,
+                  "request_remaining": 100,
+                  "request_used": 0
+                },
+                "modes": [
+                  "discovery"
+                ],
+                "need": "benchmark006-native-tests",
+                "phase": "initial_required",
+                "provider": "solr-knowledge",
+                "unused_calls_released": null,
+                "unused_released": 40
+              },
+              {
+                "actual_admitted": 0,
+                "actual_calls": 0,
+                "actual_returned": 0,
+                "allowed_max_calls": null,
+                "allowed_max_candidates": 40,
+                "derivation_basis": {
+                  "follow_up_units_protected": 0,
+                  "initial_provider_stage_limit": 40,
+                  "initial_provider_stage_remaining_before": 40,
+                  "initial_request_stage_limit": 50,
+                  "initial_request_stage_remaining_before": 50,
+                  "minimum_relevant": 1,
+                  "priority": 90,
+                  "progressive_stage_enabled": true,
+                  "provider_remaining_before": 80,
+                  "provider_waiting": [
+                    "benchmark006-native-tests"
+                  ],
+                  "request_remaining_before": 100,
+                  "request_waiting": [
+                    "benchmark006-native-tests"
+                  ],
+                  "required": true,
+                  "requirement_weight": 1,
+                  "target": 1
+                },
+                "hard_budget_after": {
+                  "provider_remaining": 80,
+                  "provider_used": 0,
+                  "request_remaining": 100,
+                  "request_used": 0
+                },
+                "modes": [
+                  "discovery"
+                ],
+                "need": "benchmark006-native-tests",
+                "phase": "initial_required",
+                "provider": "repository-knowledge",
+                "unused_calls_released": null,
+                "unused_released": 40
+              },
+              {
+                "actual_admitted": 0,
+                "actual_calls": 0,
+                "actual_returned": 0,
+                "allowed_max_calls": null,
+                "allowed_max_candidates": 53,
+                "derivation_basis": {
+                  "hard_budget_reset": false,
+                  "minimum_relevant": 1,
+                  "priority": 100,
+                  "provider_remaining_before": 80,
+                  "provider_waiting": [
+                    "benchmark006-native-implementation",
+                    "benchmark006-native-tests"
+                  ],
+                  "request_remaining_before": 100,
+                  "request_waiting": [
+                    "benchmark006-native-implementation",
+                    "benchmark006-native-tests"
+                  ],
+                  "required": true,
+                  "requirement_weight": 2,
+                  "residual_reclaim": true,
+                  "target": 2
+                },
+                "hard_budget_after": {
+                  "provider_remaining": 80,
+                  "provider_used": 0,
+                  "request_remaining": 100,
+                  "request_used": 0
+                },
+                "modes": [
+                  "discovery"
+                ],
+                "need": "benchmark006-native-implementation",
+                "phase": "reclaim_discovery",
+                "provider": "solr-knowledge",
+                "unused_calls_released": null,
+                "unused_released": 53
+              },
+              {
+                "actual_admitted": 0,
+                "actual_calls": 0,
+                "actual_returned": 0,
+                "allowed_max_calls": null,
+                "allowed_max_candidates": 53,
+                "derivation_basis": {
+                  "hard_budget_reset": false,
+                  "minimum_relevant": 1,
+                  "priority": 100,
+                  "provider_remaining_before": 80,
+                  "provider_waiting": [
+                    "benchmark006-native-implementation",
+                    "benchmark006-native-tests"
+                  ],
+                  "request_remaining_before": 100,
+                  "request_waiting": [
+                    "benchmark006-native-implementation",
+                    "benchmark006-native-tests"
+                  ],
+                  "required": true,
+                  "requirement_weight": 2,
+                  "residual_reclaim": true,
+                  "target": 2
+                },
+                "hard_budget_after": {
+                  "provider_remaining": 80,
+                  "provider_used": 0,
+                  "request_remaining": 100,
+                  "request_used": 0
+                },
+                "modes": [
+                  "discovery"
+                ],
+                "need": "benchmark006-native-implementation",
+                "phase": "reclaim_discovery",
+                "provider": "repository-knowledge",
+                "unused_calls_released": null,
+                "unused_released": 53
+              },
+              {
+                "actual_admitted": 0,
+                "actual_calls": 0,
+                "actual_returned": 0,
+                "allowed_max_calls": null,
+                "allowed_max_candidates": 26,
+                "derivation_basis": {
+                  "hard_budget_reset": false,
+                  "minimum_relevant": 1,
+                  "priority": 90,
+                  "provider_remaining_before": 80,
+                  "provider_waiting": [
+                    "benchmark006-native-implementation",
+                    "benchmark006-native-tests"
+                  ],
+                  "request_remaining_before": 100,
+                  "request_waiting": [
+                    "benchmark006-native-implementation",
+                    "benchmark006-native-tests"
+                  ],
+                  "required": true,
+                  "requirement_weight": 1,
+                  "residual_reclaim": true,
+                  "target": 1
+                },
+                "hard_budget_after": {
+                  "provider_remaining": 80,
+                  "provider_used": 0,
+                  "request_remaining": 100,
+                  "request_used": 0
+                },
+                "modes": [
+                  "discovery"
+                ],
+                "need": "benchmark006-native-tests",
+                "phase": "reclaim_discovery",
+                "provider": "solr-knowledge",
+                "unused_calls_released": null,
+                "unused_released": 26
+              },
+              {
+                "actual_admitted": 0,
+                "actual_calls": 0,
+                "actual_returned": 0,
+                "allowed_max_calls": null,
+                "allowed_max_candidates": 26,
+                "derivation_basis": {
+                  "hard_budget_reset": false,
+                  "minimum_relevant": 1,
+                  "priority": 90,
+                  "provider_remaining_before": 80,
+                  "provider_waiting": [
+                    "benchmark006-native-implementation",
+                    "benchmark006-native-tests"
+                  ],
+                  "request_remaining_before": 100,
+                  "request_waiting": [
+                    "benchmark006-native-implementation",
+                    "benchmark006-native-tests"
+                  ],
+                  "required": true,
+                  "requirement_weight": 1,
+                  "residual_reclaim": true,
+                  "target": 1
+                },
+                "hard_budget_after": {
+                  "provider_remaining": 80,
+                  "provider_used": 0,
+                  "request_remaining": 100,
+                  "request_used": 0
+                },
+                "modes": [
+                  "discovery"
+                ],
+                "need": "benchmark006-native-tests",
+                "phase": "reclaim_discovery",
+                "provider": "repository-knowledge",
+                "unused_calls_released": null,
+                "unused_released": 26
+              }
+            ],
+            "policy": "deterministic_progressive_weighted_soft_share_v3",
+            "progressive_stage_enabled": true
+          },
+          "budget": {
+            "allocation_opportunity_exhausted": false,
+            "candidate_budget_exhausted": false,
+            "candidate_limit": 100,
+            "candidate_output_limit": 30,
+            "candidate_output_used": 0,
+            "candidates_admitted": 0,
+            "candidates_by_provider": {
+              "repository-knowledge": 0,
+              "solr-knowledge": 0
+            },
+            "candidates_returned": 0,
+            "exhausted_reasons": [
+              "targeted_pass_budget_exhausted"
+            ],
+            "provider_budget_exhausted": false,
+            "provider_call_limit": 38,
+            "provider_calls_used": 8,
+            "provider_candidate_budget_exhausted": false,
+            "provider_candidate_budgets": [
+              {
+                "limit": 80,
+                "provider": "github-issues",
+                "remaining": 80,
+                "used": 0
+              },
+              {
+                "limit": 80,
+                "provider": "repository-knowledge",
+                "remaining": 80,
+                "used": 0
+              },
+              {
+                "limit": 80,
+                "provider": "solr-knowledge",
+                "remaining": 80,
+                "used": 0
+              }
+            ],
+            "relationship_call_limit": 20,
+            "relationship_calls_used": 0,
+            "relationship_node_limit": 20,
+            "relationship_nodes_used": 0,
+            "request_candidate_budget_exhausted": false,
+            "request_candidate_limit": 100,
+            "request_candidates_remaining": 100,
+            "request_candidates_used": 0,
+            "retrieval_call_limit": 18,
+            "retrieval_calls_by_provider": {
+              "repository-knowledge": 4,
+              "solr-knowledge": 4
+            },
+            "retrieval_calls_used": 8,
+            "reusable_candidates_admitted": 0,
+            "reusable_candidates_returned": 0
+          },
+          "candidate_need_associations": [],
+          "candidate_need_evaluations": [],
+          "durable_query_plan_refs_used": [
+            "context-query-plan-audit_0c2b5ca267433755",
+            "context-query-plan-audit_59724a5d67c45291"
+          ],
+          "follow_up": {
+            "budget": {
+              "inference_attempt_limit": 1,
+              "inference_attempts_used": 0,
+              "need_attempts_used": 2,
+              "observed_signal_limit_per_pass": 4,
+              "observed_signals_used": 0,
+              "pass_limit": 1,
+              "passes_used": 1,
+              "planning_signal_limit": 16,
+              "planning_signals_used": 0,
+              "round_need_attempts": {
+                "1": [
+                  "benchmark006-native-implementation",
+                  "benchmark006-native-tests"
+                ]
+              },
+              "round_observed_signals": {},
+              "rounds_used": 1
+            },
+            "enabled": true,
+            "passes": [],
+            "stop_reasons": {
+              "benchmark006-native-implementation": "no_new_grounded_observations",
+              "benchmark006-native-tests": "no_new_grounded_observations"
+            },
+            "strategy": {
+              "deterministic_fallback_allowed": false,
+              "fallback_cause": null,
+              "inference_fallback_on": [],
+              "reason": "explicit deterministic follow-up",
+              "requested": "deterministic",
+              "selected": "deterministic"
+            }
+          },
+          "lifecycle_refs": {
+            "lifecycle_instance_ref": "lifecycle_3dcfa96345dbf5ac",
+            "scope_ref": "",
+            "stage_instance_ref": "stage_88b99db6ab7514c1",
+            "stage_ref": "benchmark-context-resolution"
+          },
+          "needs_considered": [
+            {
+              "id": "benchmark006-native-implementation",
+              "knowledge_type": "code",
+              "query_plan_ref": "context-query-plan:bcc22d4dfb8f622af1a22c2d9d84ff9aaccf197d8bc09f9b27e3f35782ce90c5",
+              "required": true
+            },
+            {
+              "id": "benchmark006-native-tests",
+              "knowledge_type": "tests",
+              "query_plan_ref": "context-query-plan:4d625941d2e643ff425eb22c04188785684f6466aebe36d82cd4b8bfead1c710",
+              "required": true
+            }
+          ],
+          "persisted_query_plan_refs": [
+            "context-query-plan-audit_59724a5d67c45291",
+            "context-query-plan-audit_0c2b5ca267433755"
+          ],
+          "query_plans": [
+            {
+              "context_need_ref": "benchmark006-native-implementation",
+              "id": "context-query-plan:bcc22d4dfb8f622af1a22c2d9d84ff9aaccf197d8bc09f9b27e3f35782ce90c5",
+              "input_digest": "sha256:bcc22d4dfb8f622af1a22c2d9d84ff9aaccf197d8bc09f9b27e3f35782ce90c5",
+              "provenance": {
+                "inference_request_ref": "",
+                "inference_result_ref": "",
+                "input_refs": [
+                  "context-need:benchmark006-native-implementation",
+                  "query-planning-input:bcc22d4dfb8f622af1a22c2d9d84ff9aaccf197d8bc09f9b27e3f35782ce90c5"
+                ],
+                "source": "deterministic",
+                "validation_ref": ""
+              },
+              "query": {
+                "exact_terms": [],
+                "hints": [],
+                "references": [],
+                "semantic_terms": [
+                  "get_medication_history",
+                  "existing services",
+                  "Which existing",
+                  "be reused",
+                  "Which existing services",
+                  "data-access shortcut",
+                  "medication",
+                  "history"
+                ],
+                "signals": [
+                  {
+                    "classification": "semantic_term",
+                    "derived_from": null,
+                    "origin": "context_need_subject",
+                    "priority": 96,
+                    "protected": false,
+                    "required": false,
+                    "section": "exact_reference",
+                    "signals": [
+                      "explicit_identifier",
+                      "also_from_user",
+                      "budget_protected"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "get_medication_history",
+                    "weight": 0.96
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 95,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier",
+                      "also_from_user"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "existing services",
+                    "weight": 0.95
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 95,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "Which existing",
+                    "weight": 0.95
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 95,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "be reused",
+                    "weight": 0.95
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 94,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "Which existing services",
+                    "weight": 0.94
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_objective",
+                    "priority": 93,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "data-access shortcut",
+                    "weight": 0.93
+                  },
+                  {
+                    "classification": "semantic_term",
+                    "derived_from": "get_medication_history",
+                    "origin": "context_need_subject",
+                    "priority": 72,
+                    "protected": true,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "identifier_derived",
+                      "also_from_identifier_derived",
+                      "budget_protected"
+                    ],
+                    "source": "identifier_derived",
+                    "type": "semantic",
+                    "value": "medication",
+                    "weight": 0.72
+                  },
+                  {
+                    "classification": "semantic_term",
+                    "derived_from": "get_medication_history",
+                    "origin": "context_need_subject",
+                    "priority": 72,
+                    "protected": true,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "identifier_derived",
+                      "also_from_identifier_derived",
+                      "budget_protected"
+                    ],
+                    "source": "identifier_derived",
+                    "type": "semantic",
+                    "value": "history",
+                    "weight": 0.72
+                  }
+                ]
+              },
+              "schema_version": 3,
+              "signal_groups": [
+                {
+                  "derived_from": [
+                    "get_medication_history"
+                  ],
+                  "id": "context-need-semantic:0:0:6",
+                  "operator": "all",
+                  "pass_index": 0,
+                  "signal_indexes": [
+                    6,
+                    7
+                  ],
+                  "source_refs": [
+                    "context-need:benchmark006-native-implementation"
+                  ]
+                },
+                {
+                  "derived_from": [],
+                  "id": "need-broad:0",
+                  "operator": "any",
+                  "pass_index": 0,
+                  "signal_indexes": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                  ],
+                  "source_refs": [
+                    "context-need:benchmark006-native-implementation"
+                  ]
+                }
+              ],
+              "signal_provenance": [
+                {
+                  "grounding": "ungrounded",
+                  "grounding_evidence_ref": null,
+                  "knowledge_kind": "planner_inferred_alias",
+                  "pass_index": 0,
+                  "signal_index": 0,
+                  "source_ref": "context-need:benchmark006-native-implementation"
+                },
+                {
+                  "grounding": "ungrounded",
+                  "grounding_evidence_ref": null,
+                  "knowledge_kind": "planner_inferred_alias",
+                  "pass_index": 0,
+                  "signal_index": 1,
+                  "source_ref": "context-need:benchmark006-native-implementation"
+                },
+                {
+                  "grounding": "ungrounded",
+                  "grounding_evidence_ref": null,
+                  "knowledge_kind": "planner_inferred_alias",
+                  "pass_index": 0,
+                  "signal_index": 2,
+                  "source_ref": "context-need:benchmark006-native-implementation"
+                },
+                {
+                  "grounding": "ungrounded",
+                  "grounding_evidence_ref": null,
+                  "knowledge_kind": "planner_inferred_alias",
+                  "pass_index": 0,
+                  "signal_index": 3,
+                  "source_ref": "context-need:benchmark006-native-implementation"
+                },
+                {
+                  "grounding": "ungrounded",
+                  "grounding_evidence_ref": null,
+                  "knowledge_kind": "planner_inferred_alias",
+                  "pass_index": 0,
+                  "signal_index": 4,
+                  "source_ref": "context-need:benchmark006-native-implementation"
+                },
+                {
+                  "grounding": "ungrounded",
+                  "grounding_evidence_ref": null,
+                  "knowledge_kind": "planner_inferred_alias",
+                  "pass_index": 0,
+                  "signal_index": 5,
+                  "source_ref": "context-need:benchmark006-native-implementation"
+                },
+                {
+                  "grounding": "ungrounded",
+                  "grounding_evidence_ref": null,
+                  "knowledge_kind": "context_need_semantic",
+                  "pass_index": 0,
+                  "signal_index": 6,
+                  "source_ref": "context-need:benchmark006-native-implementation"
+                },
+                {
+                  "grounding": "ungrounded",
+                  "grounding_evidence_ref": null,
+                  "knowledge_kind": "context_need_semantic",
+                  "pass_index": 0,
+                  "signal_index": 7,
+                  "source_ref": "context-need:benchmark006-native-implementation"
+                }
+              ],
+              "strategy": {
+                "deterministic_fallback_allowed": false,
+                "fallback_cause": null,
+                "inference_fallback_on": [],
+                "reason": "explicit deterministic strategy",
+                "requested": "deterministic",
+                "selected": "deterministic"
+              }
+            },
+            {
+              "context_need_ref": "benchmark006-native-tests",
+              "id": "context-query-plan:4d625941d2e643ff425eb22c04188785684f6466aebe36d82cd4b8bfead1c710",
+              "input_digest": "sha256:4d625941d2e643ff425eb22c04188785684f6466aebe36d82cd4b8bfead1c710",
+              "provenance": {
+                "inference_request_ref": "",
+                "inference_result_ref": "",
+                "input_refs": [
+                  "context-need:benchmark006-native-tests",
+                  "query-planning-input:4d625941d2e643ff425eb22c04188785684f6466aebe36d82cd4b8bfead1c710"
+                ],
+                "source": "deterministic",
+                "validation_ref": ""
+              },
+              "query": {
+                "exact_terms": [],
+                "hints": [],
+                "references": [],
+                "semantic_terms": [
+                  "get_medication_history",
+                  "cover authorization",
+                  "relevant limits",
+                  "existing tests",
+                  "patterns cover",
+                  "Which existing",
+                  "medication",
+                  "history"
+                ],
+                "signals": [
+                  {
+                    "classification": "semantic_term",
+                    "derived_from": null,
+                    "origin": "context_need_subject",
+                    "priority": 96,
+                    "protected": false,
+                    "required": false,
+                    "section": "exact_reference",
+                    "signals": [
+                      "explicit_identifier",
+                      "also_from_user",
+                      "budget_protected"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "get_medication_history",
+                    "weight": 0.96
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 95,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "cover authorization",
+                    "weight": 0.95
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 95,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier",
+                      "also_from_user"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "relevant limits",
+                    "weight": 0.95
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 95,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "existing tests",
+                    "weight": 0.95
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 95,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "patterns cover",
+                    "weight": 0.95
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 95,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "Which existing",
+                    "weight": 0.95
+                  },
+                  {
+                    "classification": "semantic_term",
+                    "derived_from": "get_medication_history",
+                    "origin": "context_need_subject",
+                    "priority": 72,
+                    "protected": true,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "identifier_derived",
+                      "also_from_identifier_derived",
+                      "budget_protected"
+                    ],
+                    "source": "identifier_derived",
+                    "type": "semantic",
+                    "value": "medication",
+                    "weight": 0.72
+                  },
+                  {
+                    "classification": "semantic_term",
+                    "derived_from": "get_medication_history",
+                    "origin": "context_need_subject",
+                    "priority": 72,
+                    "protected": true,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "identifier_derived",
+                      "also_from_identifier_derived",
+                      "budget_protected"
+                    ],
+                    "source": "identifier_derived",
+                    "type": "semantic",
+                    "value": "history",
+                    "weight": 0.72
+                  }
+                ]
+              },
+              "schema_version": 3,
+              "signal_groups": [
+                {
+                  "derived_from": [
+                    "get_medication_history"
+                  ],
+                  "id": "need-protected-derived:0:0:6",
+                  "operator": "all",
+                  "pass_index": 0,
+                  "signal_indexes": [
+                    6,
+                    7
+                  ],
+                  "source_refs": [
+                    "context-need:benchmark006-native-tests"
+                  ]
+                },
+                {
+                  "derived_from": [],
+                  "id": "need-broad:0",
+                  "operator": "any",
+                  "pass_index": 0,
+                  "signal_indexes": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                  ],
+                  "source_refs": [
+                    "context-need:benchmark006-native-tests"
+                  ]
+                }
+              ],
+              "signal_provenance": [
+                {
+                  "grounding": "ungrounded",
+                  "grounding_evidence_ref": null,
+                  "knowledge_kind": "planner_inferred_alias",
+                  "pass_index": 0,
+                  "signal_index": 0,
+                  "source_ref": "context-need:benchmark006-native-tests"
+                },
+                {
+                  "grounding": "ungrounded",
+                  "grounding_evidence_ref": null,
+                  "knowledge_kind": "planner_inferred_alias",
+                  "pass_index": 0,
+                  "signal_index": 1,
+                  "source_ref": "context-need:benchmark006-native-tests"
+                },
+                {
+                  "grounding": "ungrounded",
+                  "grounding_evidence_ref": null,
+                  "knowledge_kind": "planner_inferred_alias",
+                  "pass_index": 0,
+                  "signal_index": 2,
+                  "source_ref": "context-need:benchmark006-native-tests"
+                },
+                {
+                  "grounding": "ungrounded",
+                  "grounding_evidence_ref": null,
+                  "knowledge_kind": "planner_inferred_alias",
+                  "pass_index": 0,
+                  "signal_index": 3,
+                  "source_ref": "context-need:benchmark006-native-tests"
+                },
+                {
+                  "grounding": "ungrounded",
+                  "grounding_evidence_ref": null,
+                  "knowledge_kind": "planner_inferred_alias",
+                  "pass_index": 0,
+                  "signal_index": 4,
+                  "source_ref": "context-need:benchmark006-native-tests"
+                },
+                {
+                  "grounding": "ungrounded",
+                  "grounding_evidence_ref": null,
+                  "knowledge_kind": "planner_inferred_alias",
+                  "pass_index": 0,
+                  "signal_index": 5,
+                  "source_ref": "context-need:benchmark006-native-tests"
+                },
+                {
+                  "grounding": "ungrounded",
+                  "grounding_evidence_ref": null,
+                  "knowledge_kind": "planner_inferred_alias",
+                  "pass_index": 0,
+                  "signal_index": 6,
+                  "source_ref": "context-need:benchmark006-native-tests"
+                },
+                {
+                  "grounding": "ungrounded",
+                  "grounding_evidence_ref": null,
+                  "knowledge_kind": "planner_inferred_alias",
+                  "pass_index": 0,
+                  "signal_index": 7,
+                  "source_ref": "context-need:benchmark006-native-tests"
+                }
+              ],
+              "strategy": {
+                "deterministic_fallback_allowed": false,
+                "fallback_cause": null,
+                "inference_fallback_on": [],
+                "reason": "explicit deterministic strategy",
+                "requested": "deterministic",
+                "selected": "deterministic"
+              }
+            }
+          ],
+          "reused_evidence": [],
+          "satisfied_before_retrieval": [],
+          "scheduling": {
+            "decisions": [
+              {
+                "initial_opportunity_completed": [
+                  "benchmark006-native-implementation"
+                ],
+                "need": "benchmark006-native-implementation",
+                "phase": "initial_required",
+                "required_waiting_before": [
+                  "benchmark006-native-implementation",
+                  "benchmark006-native-tests"
+                ],
+                "status": "completed"
+              },
+              {
+                "initial_opportunity_completed": [
+                  "benchmark006-native-implementation",
+                  "benchmark006-native-tests"
+                ],
+                "need": "benchmark006-native-tests",
+                "phase": "initial_required",
+                "required_waiting_before": [
+                  "benchmark006-native-tests"
+                ],
+                "status": "completed"
+              },
+              {
+                "all_required_initial_completed": true,
+                "need": "benchmark006-native-implementation",
+                "phase": "follow_up",
+                "required": true,
+                "round": 1,
+                "unresolved_missing": 1
+              },
+              {
+                "all_required_initial_completed": true,
+                "need": "benchmark006-native-tests",
+                "phase": "follow_up",
+                "required": true,
+                "round": 1,
+                "unresolved_missing": 1
+              },
+              {
+                "candidate_count": 0,
+                "hard_provider_remaining": 80,
+                "hard_request_remaining": 100,
+                "need": "benchmark006-native-implementation",
+                "phase": "reclaim_discovery",
+                "provider": "solr-knowledge",
+                "status": "completed"
+              },
+              {
+                "candidate_count": 0,
+                "hard_provider_remaining": 80,
+                "hard_request_remaining": 100,
+                "need": "benchmark006-native-implementation",
+                "phase": "reclaim_discovery",
+                "provider": "repository-knowledge",
+                "status": "completed"
+              },
+              {
+                "candidate_count": 0,
+                "hard_provider_remaining": 80,
+                "hard_request_remaining": 100,
+                "need": "benchmark006-native-tests",
+                "phase": "reclaim_discovery",
+                "provider": "solr-knowledge",
+                "status": "completed"
+              },
+              {
+                "candidate_count": 0,
+                "hard_provider_remaining": 80,
+                "hard_request_remaining": 100,
+                "need": "benchmark006-native-tests",
+                "phase": "reclaim_discovery",
+                "provider": "repository-knowledge",
+                "status": "completed"
+              }
+            ],
+            "initial_opportunity_completed": [
+              "benchmark006-native-implementation",
+              "benchmark006-native-tests"
+            ],
+            "optional_initial_order": [],
+            "required_initial_order": [
+              "benchmark006-native-implementation",
+              "benchmark006-native-tests"
+            ],
+            "unresolved_entering_follow_up": [
+              "benchmark006-native-implementation",
+              "benchmark006-native-tests"
+            ]
+          },
+          "sent_to_retrieval": [
+            "benchmark006-native-implementation",
+            "benchmark006-native-tests"
+          ],
+          "skipped_need_reasons": {
+            "benchmark006-native-implementation": "no_new_grounded_observations",
+            "benchmark006-native-tests": "no_new_grounded_observations"
+          },
+          "targeted_compatibility_used": false,
+          "unresolved_optional": [],
+          "unresolved_required": [
+            "benchmark006-native-implementation",
+            "benchmark006-native-tests"
+          ]
+        },
+        "providers": [
+          {
+            "candidates": [],
+            "duration_ms": 3985,
+            "metadata": {
+              "adapter": "knowledge-search",
+              "backend_candidates": 0,
+              "backend_duration_ms": 3961,
+              "backend_retrieval_capabilities": {
+                "dense": true,
+                "hybrid": false,
+                "lexical": false,
+                "ltr": false,
+                "reranking": false
+              },
+              "backend_status": "success",
+              "candidate_budget_after_file_normalization": 26,
+              "candidate_budget_remaining": 80,
+              "candidates_admitted": 0,
+              "candidates_returned": 0,
+              "context_need_ref": "benchmark006-native-implementation",
+              "duplicate_nodes_collapsed": 0,
+              "graph_expansion": false,
+              "normalized_sources_before_cutoff": 0,
+              "output_truncated": false,
+              "raw_candidate_budget": 104,
+              "raw_nodes_considered": 0,
+              "raw_nodes_observed": 0,
+              "raw_nodes_without_source": 0,
+              "repository_source_mismatch_count": 0,
+              "requirements_received": [
+                {
+                  "capabilities": [
+                    "implementation"
+                  ],
+                  "id": "benchmark006-native-implementation",
+                  "knowledge_type": "code",
+                  "minimum_relevant": 1,
+                  "priority": 100,
+                  "required": true,
+                  "target": 2
+                }
+              ],
+              "retrieval": {
+                "configuration": "legacy_compatible"
+              },
+              "retrieval_arm": "search_code",
+              "search_backend": "codebase-memory",
+              "search_graph_only": false,
+              "search_intent": {
+                "exact_terms": [],
+                "hints": [],
+                "semantic_terms": [
+                  "get_medication_history",
+                  "existing services",
+                  "Which existing",
+                  "be reused",
+                  "Which existing services",
+                  "data-access shortcut",
+                  "medication",
+                  "history"
+                ],
+                "signals": [
+                  {
+                    "classification": "semantic_term",
+                    "derived_from": null,
+                    "origin": "context_need_subject",
+                    "priority": 96,
+                    "protected": false,
+                    "required": false,
+                    "section": "exact_reference",
+                    "signals": [
+                      "explicit_identifier",
+                      "also_from_user",
+                      "budget_protected"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "get_medication_history",
+                    "weight": 0.96
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 95,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier",
+                      "also_from_user"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "existing services",
+                    "weight": 0.95
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 95,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "Which existing",
+                    "weight": 0.95
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 95,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "be reused",
+                    "weight": 0.95
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 94,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "Which existing services",
+                    "weight": 0.94
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_objective",
+                    "priority": 93,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "data-access shortcut",
+                    "weight": 0.93
+                  },
+                  {
+                    "classification": "semantic_term",
+                    "derived_from": "get_medication_history",
+                    "origin": "context_need_subject",
+                    "priority": 72,
+                    "protected": true,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "identifier_derived",
+                      "also_from_identifier_derived",
+                      "budget_protected"
+                    ],
+                    "source": "identifier_derived",
+                    "type": "semantic",
+                    "value": "medication",
+                    "weight": 0.72
+                  },
+                  {
+                    "classification": "semantic_term",
+                    "derived_from": "get_medication_history",
+                    "origin": "context_need_subject",
+                    "priority": 72,
+                    "protected": true,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "identifier_derived",
+                      "also_from_identifier_derived",
+                      "budget_protected"
+                    ],
+                    "source": "identifier_derived",
+                    "type": "semantic",
+                    "value": "history",
+                    "weight": 0.72
+                  }
+                ]
+              },
+              "search_requirements": [
+                {
+                  "capabilities": [
+                    "implementation"
+                  ],
+                  "id": "benchmark006-native-implementation",
+                  "knowledge_type": "code",
+                  "minimum_relevant": 1,
+                  "priority": 100,
+                  "required": true,
+                  "target": 2
+                }
+              ],
+              "search_scope": {
+                "knowledge_types": [
+                  "code"
+                ],
+                "max_results": 26,
+                "mode": "discovery",
+                "repository": "oalangomes/NeuroTrack_MS",
+                "repository_paths": [],
+                "result_namespace": "solr-knowledge",
+                "revision": null,
+                "workspace": "/tmp/tmp.vuNTZpUoIG/neurotrack"
+              },
+              "system_level_representation": "codebase-memory-knowledge-graph"
+            },
+            "mode": "discovery",
+            "provider": "solr-knowledge",
+            "status": "success"
+          },
+          {
+            "candidates": [],
+            "duration_ms": 0,
+            "metadata": {
+              "artifacts_consulted": [],
+              "candidate_budget_remaining": 80,
+              "candidates_admitted": 0,
+              "candidates_returned": 0,
+              "context_need_ref": "benchmark006-native-implementation",
+              "reason": "manifest_not_configured"
+            },
+            "mode": "discovery",
+            "provider": "repository-knowledge",
+            "status": "skipped"
+          },
+          {
+            "candidates": [],
+            "duration_ms": 0,
+            "metadata": {
+              "context_need_ref": "benchmark006-native-implementation",
+              "external_call_performed": false,
+              "reason": "provider_not_capable"
+            },
+            "mode": "discovery",
+            "provider": "github-issues",
+            "status": "skipped"
+          },
+          {
+            "candidates": [],
+            "duration_ms": 280,
+            "metadata": {
+              "adapter": "knowledge-search",
+              "backend_candidates": 0,
+              "backend_duration_ms": 280,
+              "backend_retrieval_capabilities": {
+                "dense": true,
+                "hybrid": false,
+                "lexical": false,
+                "ltr": false,
+                "reranking": false
+              },
+              "backend_status": "success",
+              "candidate_budget_after_file_normalization": 40,
+              "candidate_budget_remaining": 80,
+              "candidates_admitted": 0,
+              "candidates_returned": 0,
+              "context_need_ref": "benchmark006-native-tests",
+              "duplicate_nodes_collapsed": 0,
+              "graph_expansion": false,
+              "normalized_sources_before_cutoff": 0,
+              "output_truncated": false,
+              "raw_candidate_budget": 160,
+              "raw_nodes_considered": 0,
+              "raw_nodes_observed": 0,
+              "raw_nodes_without_source": 0,
+              "repository_source_mismatch_count": 0,
+              "requirements_received": [
+                {
+                  "capabilities": [],
+                  "id": "benchmark006-native-tests",
+                  "knowledge_type": "tests",
+                  "minimum_relevant": 1,
+                  "priority": 90,
+                  "required": true,
+                  "target": 1
+                }
+              ],
+              "retrieval": {
+                "configuration": "legacy_compatible"
+              },
+              "retrieval_arm": "search_code",
+              "search_backend": "codebase-memory",
+              "search_graph_only": false,
+              "search_intent": {
+                "exact_terms": [],
+                "hints": [],
+                "semantic_terms": [
+                  "get_medication_history",
+                  "cover authorization",
+                  "relevant limits",
+                  "existing tests",
+                  "patterns cover",
+                  "Which existing",
+                  "medication",
+                  "history"
+                ],
+                "signals": [
+                  {
+                    "classification": "semantic_term",
+                    "derived_from": null,
+                    "origin": "context_need_subject",
+                    "priority": 96,
+                    "protected": false,
+                    "required": false,
+                    "section": "exact_reference",
+                    "signals": [
+                      "explicit_identifier",
+                      "also_from_user",
+                      "budget_protected"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "get_medication_history",
+                    "weight": 0.96
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 95,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "cover authorization",
+                    "weight": 0.95
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 95,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier",
+                      "also_from_user"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "relevant limits",
+                    "weight": 0.95
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 95,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "existing tests",
+                    "weight": 0.95
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 95,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "patterns cover",
+                    "weight": 0.95
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 95,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "Which existing",
+                    "weight": 0.95
+                  },
+                  {
+                    "classification": "semantic_term",
+                    "derived_from": "get_medication_history",
+                    "origin": "context_need_subject",
+                    "priority": 72,
+                    "protected": true,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "identifier_derived",
+                      "also_from_identifier_derived",
+                      "budget_protected"
+                    ],
+                    "source": "identifier_derived",
+                    "type": "semantic",
+                    "value": "medication",
+                    "weight": 0.72
+                  },
+                  {
+                    "classification": "semantic_term",
+                    "derived_from": "get_medication_history",
+                    "origin": "context_need_subject",
+                    "priority": 72,
+                    "protected": true,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "identifier_derived",
+                      "also_from_identifier_derived",
+                      "budget_protected"
+                    ],
+                    "source": "identifier_derived",
+                    "type": "semantic",
+                    "value": "history",
+                    "weight": 0.72
+                  }
+                ]
+              },
+              "search_requirements": [
+                {
+                  "capabilities": [],
+                  "id": "benchmark006-native-tests",
+                  "knowledge_type": "tests",
+                  "minimum_relevant": 1,
+                  "priority": 90,
+                  "required": true,
+                  "target": 1
+                }
+              ],
+              "search_scope": {
+                "knowledge_types": [
+                  "tests"
+                ],
+                "max_results": 40,
+                "mode": "discovery",
+                "repository": "oalangomes/NeuroTrack_MS",
+                "repository_paths": [],
+                "result_namespace": "solr-knowledge",
+                "revision": null,
+                "workspace": "/tmp/tmp.vuNTZpUoIG/neurotrack"
+              },
+              "system_level_representation": "codebase-memory-knowledge-graph"
+            },
+            "mode": "discovery",
+            "provider": "solr-knowledge",
+            "status": "success"
+          },
+          {
+            "candidates": [],
+            "duration_ms": 0,
+            "metadata": {
+              "artifacts_consulted": [],
+              "candidate_budget_remaining": 80,
+              "candidates_admitted": 0,
+              "candidates_returned": 0,
+              "context_need_ref": "benchmark006-native-tests",
+              "reason": "manifest_not_configured"
+            },
+            "mode": "discovery",
+            "provider": "repository-knowledge",
+            "status": "skipped"
+          },
+          {
+            "candidates": [],
+            "duration_ms": 0,
+            "metadata": {
+              "context_need_ref": "benchmark006-native-tests",
+              "external_call_performed": false,
+              "reason": "provider_not_capable"
+            },
+            "mode": "discovery",
+            "provider": "github-issues",
+            "status": "skipped"
+          },
+          {
+            "candidates": [],
+            "duration_ms": 281,
+            "metadata": {
+              "adapter": "knowledge-search",
+              "backend_candidates": 0,
+              "backend_duration_ms": 281,
+              "backend_retrieval_capabilities": {
+                "dense": true,
+                "hybrid": false,
+                "lexical": false,
+                "ltr": false,
+                "reranking": false
+              },
+              "backend_status": "success",
+              "candidate_budget_after_file_normalization": 53,
+              "candidate_budget_remaining": 80,
+              "candidates_admitted": 0,
+              "candidates_returned": 0,
+              "context_need_ref": "benchmark006-native-implementation",
+              "duplicate_nodes_collapsed": 0,
+              "graph_expansion": false,
+              "normalized_sources_before_cutoff": 0,
+              "output_truncated": false,
+              "raw_candidate_budget": 212,
+              "raw_nodes_considered": 0,
+              "raw_nodes_observed": 0,
+              "raw_nodes_without_source": 0,
+              "repository_source_mismatch_count": 0,
+              "requirements_received": [
+                {
+                  "capabilities": [
+                    "implementation"
+                  ],
+                  "id": "benchmark006-native-implementation",
+                  "knowledge_type": "code",
+                  "minimum_relevant": 1,
+                  "priority": 100,
+                  "required": true,
+                  "target": 2
+                }
+              ],
+              "retrieval": {
+                "configuration": "legacy_compatible"
+              },
+              "retrieval_arm": "search_code",
+              "search_backend": "codebase-memory",
+              "search_graph_only": false,
+              "search_intent": {
+                "exact_terms": [],
+                "hints": [],
+                "semantic_terms": [
+                  "get_medication_history",
+                  "existing services",
+                  "Which existing",
+                  "be reused",
+                  "Which existing services",
+                  "data-access shortcut",
+                  "medication",
+                  "history"
+                ],
+                "signals": [
+                  {
+                    "classification": "semantic_term",
+                    "derived_from": null,
+                    "origin": "context_need_subject",
+                    "priority": 96,
+                    "protected": false,
+                    "required": false,
+                    "section": "exact_reference",
+                    "signals": [
+                      "explicit_identifier",
+                      "also_from_user",
+                      "budget_protected"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "get_medication_history",
+                    "weight": 0.96
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 95,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier",
+                      "also_from_user"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "existing services",
+                    "weight": 0.95
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 95,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "Which existing",
+                    "weight": 0.95
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 95,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "be reused",
+                    "weight": 0.95
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 94,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "Which existing services",
+                    "weight": 0.94
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_objective",
+                    "priority": 93,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "data-access shortcut",
+                    "weight": 0.93
+                  },
+                  {
+                    "classification": "semantic_term",
+                    "derived_from": "get_medication_history",
+                    "origin": "context_need_subject",
+                    "priority": 72,
+                    "protected": true,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "identifier_derived",
+                      "also_from_identifier_derived",
+                      "budget_protected"
+                    ],
+                    "source": "identifier_derived",
+                    "type": "semantic",
+                    "value": "medication",
+                    "weight": 0.72
+                  },
+                  {
+                    "classification": "semantic_term",
+                    "derived_from": "get_medication_history",
+                    "origin": "context_need_subject",
+                    "priority": 72,
+                    "protected": true,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "identifier_derived",
+                      "also_from_identifier_derived",
+                      "budget_protected"
+                    ],
+                    "source": "identifier_derived",
+                    "type": "semantic",
+                    "value": "history",
+                    "weight": 0.72
+                  }
+                ]
+              },
+              "search_requirements": [
+                {
+                  "capabilities": [
+                    "implementation"
+                  ],
+                  "id": "benchmark006-native-implementation",
+                  "knowledge_type": "code",
+                  "minimum_relevant": 1,
+                  "priority": 100,
+                  "required": true,
+                  "target": 2
+                }
+              ],
+              "search_scope": {
+                "knowledge_types": [
+                  "code"
+                ],
+                "max_results": 53,
+                "mode": "discovery",
+                "repository": "oalangomes/NeuroTrack_MS",
+                "repository_paths": [],
+                "result_namespace": "solr-knowledge",
+                "revision": null,
+                "workspace": "/tmp/tmp.vuNTZpUoIG/neurotrack"
+              },
+              "system_level_representation": "codebase-memory-knowledge-graph"
+            },
+            "mode": "discovery",
+            "provider": "solr-knowledge",
+            "status": "success"
+          },
+          {
+            "candidates": [],
+            "duration_ms": 0,
+            "metadata": {
+              "artifacts_consulted": [],
+              "candidate_budget_remaining": 80,
+              "candidates_admitted": 0,
+              "candidates_returned": 0,
+              "context_need_ref": "benchmark006-native-implementation",
+              "reason": "manifest_not_configured"
+            },
+            "mode": "discovery",
+            "provider": "repository-knowledge",
+            "status": "skipped"
+          },
+          {
+            "candidates": [],
+            "duration_ms": 280,
+            "metadata": {
+              "adapter": "knowledge-search",
+              "backend_candidates": 0,
+              "backend_duration_ms": 280,
+              "backend_retrieval_capabilities": {
+                "dense": true,
+                "hybrid": false,
+                "lexical": false,
+                "ltr": false,
+                "reranking": false
+              },
+              "backend_status": "success",
+              "candidate_budget_after_file_normalization": 26,
+              "candidate_budget_remaining": 80,
+              "candidates_admitted": 0,
+              "candidates_returned": 0,
+              "context_need_ref": "benchmark006-native-tests",
+              "duplicate_nodes_collapsed": 0,
+              "graph_expansion": false,
+              "normalized_sources_before_cutoff": 0,
+              "output_truncated": false,
+              "raw_candidate_budget": 104,
+              "raw_nodes_considered": 0,
+              "raw_nodes_observed": 0,
+              "raw_nodes_without_source": 0,
+              "repository_source_mismatch_count": 0,
+              "requirements_received": [
+                {
+                  "capabilities": [],
+                  "id": "benchmark006-native-tests",
+                  "knowledge_type": "tests",
+                  "minimum_relevant": 1,
+                  "priority": 90,
+                  "required": true,
+                  "target": 1
+                }
+              ],
+              "retrieval": {
+                "configuration": "legacy_compatible"
+              },
+              "retrieval_arm": "search_code",
+              "search_backend": "codebase-memory",
+              "search_graph_only": false,
+              "search_intent": {
+                "exact_terms": [],
+                "hints": [],
+                "semantic_terms": [
+                  "get_medication_history",
+                  "cover authorization",
+                  "relevant limits",
+                  "existing tests",
+                  "patterns cover",
+                  "Which existing",
+                  "medication",
+                  "history"
+                ],
+                "signals": [
+                  {
+                    "classification": "semantic_term",
+                    "derived_from": null,
+                    "origin": "context_need_subject",
+                    "priority": 96,
+                    "protected": false,
+                    "required": false,
+                    "section": "exact_reference",
+                    "signals": [
+                      "explicit_identifier",
+                      "also_from_user",
+                      "budget_protected"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "get_medication_history",
+                    "weight": 0.96
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 95,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "cover authorization",
+                    "weight": 0.95
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 95,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier",
+                      "also_from_user"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "relevant limits",
+                    "weight": 0.95
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 95,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "existing tests",
+                    "weight": 0.95
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 95,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "patterns cover",
+                    "weight": 0.95
+                  },
+                  {
+                    "classification": "functional_objective",
+                    "derived_from": null,
+                    "origin": "context_need_question",
+                    "priority": 95,
+                    "protected": false,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "functional_objective",
+                      "multiword_concept",
+                      "same_paragraph_as_identifier"
+                    ],
+                    "source": "user",
+                    "type": "semantic",
+                    "value": "Which existing",
+                    "weight": 0.95
+                  },
+                  {
+                    "classification": "semantic_term",
+                    "derived_from": "get_medication_history",
+                    "origin": "context_need_subject",
+                    "priority": 72,
+                    "protected": true,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "identifier_derived",
+                      "also_from_identifier_derived",
+                      "budget_protected"
+                    ],
+                    "source": "identifier_derived",
+                    "type": "semantic",
+                    "value": "medication",
+                    "weight": 0.72
+                  },
+                  {
+                    "classification": "semantic_term",
+                    "derived_from": "get_medication_history",
+                    "origin": "context_need_subject",
+                    "priority": 72,
+                    "protected": true,
+                    "required": false,
+                    "section": "functional_objective",
+                    "signals": [
+                      "identifier_derived",
+                      "also_from_identifier_derived",
+                      "budget_protected"
+                    ],
+                    "source": "identifier_derived",
+                    "type": "semantic",
+                    "value": "history",
+                    "weight": 0.72
+                  }
+                ]
+              },
+              "search_requirements": [
+                {
+                  "capabilities": [],
+                  "id": "benchmark006-native-tests",
+                  "knowledge_type": "tests",
+                  "minimum_relevant": 1,
+                  "priority": 90,
+                  "required": true,
+                  "target": 1
+                }
+              ],
+              "search_scope": {
+                "knowledge_types": [
+                  "tests"
+                ],
+                "max_results": 26,
+                "mode": "discovery",
+                "repository": "oalangomes/NeuroTrack_MS",
+                "repository_paths": [],
+                "result_namespace": "solr-knowledge",
+                "revision": null,
+                "workspace": "/tmp/tmp.vuNTZpUoIG/neurotrack"
+              },
+              "system_level_representation": "codebase-memory-knowledge-graph"
+            },
+            "mode": "discovery",
+            "provider": "solr-knowledge",
+            "status": "success"
+          },
+          {
+            "candidates": [],
+            "duration_ms": 0,
+            "metadata": {
+              "artifacts_consulted": [],
+              "candidate_budget_remaining": 80,
+              "candidates_admitted": 0,
+              "candidates_returned": 0,
+              "context_need_ref": "benchmark006-native-tests",
+              "reason": "manifest_not_configured"
+            },
+            "mode": "discovery",
+            "provider": "repository-knowledge",
+            "status": "skipped"
+          }
+        ],
+        "queries": [
+          "get_medication_history",
+          "existing services",
+          "Which existing",
+          "be reused",
+          "Which existing services",
+          "data-access shortcut",
+          "medication",
+          "history",
+          "cover authorization",
+          "relevant limits",
+          "existing tests",
+          "patterns cover"
+        ],
+        "query": {
+          "exact_terms": [],
+          "hints": [],
+          "references": [],
+          "semantic_terms": [
+            "get_medication_history",
+            "existing services",
+            "Which existing",
+            "be reused",
+            "Which existing services",
+            "data-access shortcut",
+            "medication",
+            "history",
+            "cover authorization",
+            "relevant limits",
+            "existing tests",
+            "patterns cover"
+          ],
+          "signals": [
+            {
+              "classification": "semantic_term",
+              "derived_from": null,
+              "origin": "context_need_subject",
+              "priority": 96,
+              "protected": false,
+              "required": false,
+              "section": "exact_reference",
+              "signals": [
+                "explicit_identifier",
+                "also_from_user",
+                "budget_protected"
+              ],
+              "source": "user",
+              "type": "semantic",
+              "value": "get_medication_history",
+              "weight": 0.96
+            },
+            {
+              "classification": "functional_objective",
+              "derived_from": null,
+              "origin": "context_need_question",
+              "priority": 95,
+              "protected": false,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "functional_objective",
+                "multiword_concept",
+                "same_paragraph_as_identifier",
+                "also_from_user"
+              ],
+              "source": "user",
+              "type": "semantic",
+              "value": "existing services",
+              "weight": 0.95
+            },
+            {
+              "classification": "functional_objective",
+              "derived_from": null,
+              "origin": "context_need_question",
+              "priority": 95,
+              "protected": false,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "functional_objective",
+                "multiword_concept",
+                "same_paragraph_as_identifier"
+              ],
+              "source": "user",
+              "type": "semantic",
+              "value": "Which existing",
+              "weight": 0.95
+            },
+            {
+              "classification": "functional_objective",
+              "derived_from": null,
+              "origin": "context_need_question",
+              "priority": 95,
+              "protected": false,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "functional_objective",
+                "multiword_concept",
+                "same_paragraph_as_identifier"
+              ],
+              "source": "user",
+              "type": "semantic",
+              "value": "be reused",
+              "weight": 0.95
+            },
+            {
+              "classification": "functional_objective",
+              "derived_from": null,
+              "origin": "context_need_question",
+              "priority": 94,
+              "protected": false,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "functional_objective",
+                "multiword_concept",
+                "same_paragraph_as_identifier"
+              ],
+              "source": "user",
+              "type": "semantic",
+              "value": "Which existing services",
+              "weight": 0.94
+            },
+            {
+              "classification": "functional_objective",
+              "derived_from": null,
+              "origin": "context_need_objective",
+              "priority": 93,
+              "protected": false,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "functional_objective",
+                "multiword_concept"
+              ],
+              "source": "user",
+              "type": "semantic",
+              "value": "data-access shortcut",
+              "weight": 0.93
+            },
+            {
+              "classification": "semantic_term",
+              "derived_from": "get_medication_history",
+              "origin": "context_need_subject",
+              "priority": 72,
+              "protected": true,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "identifier_derived",
+                "also_from_identifier_derived",
+                "budget_protected"
+              ],
+              "source": "identifier_derived",
+              "type": "semantic",
+              "value": "medication",
+              "weight": 0.72
+            },
+            {
+              "classification": "semantic_term",
+              "derived_from": "get_medication_history",
+              "origin": "context_need_subject",
+              "priority": 72,
+              "protected": true,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "identifier_derived",
+                "also_from_identifier_derived",
+                "budget_protected"
+              ],
+              "source": "identifier_derived",
+              "type": "semantic",
+              "value": "history",
+              "weight": 0.72
+            },
+            {
+              "classification": "functional_objective",
+              "derived_from": null,
+              "origin": "context_need_question",
+              "priority": 95,
+              "protected": false,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "functional_objective",
+                "multiword_concept",
+                "same_paragraph_as_identifier"
+              ],
+              "source": "user",
+              "type": "semantic",
+              "value": "cover authorization",
+              "weight": 0.95
+            },
+            {
+              "classification": "functional_objective",
+              "derived_from": null,
+              "origin": "context_need_question",
+              "priority": 95,
+              "protected": false,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "functional_objective",
+                "multiword_concept",
+                "same_paragraph_as_identifier",
+                "also_from_user"
+              ],
+              "source": "user",
+              "type": "semantic",
+              "value": "relevant limits",
+              "weight": 0.95
+            },
+            {
+              "classification": "functional_objective",
+              "derived_from": null,
+              "origin": "context_need_question",
+              "priority": 95,
+              "protected": false,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "functional_objective",
+                "multiword_concept",
+                "same_paragraph_as_identifier"
+              ],
+              "source": "user",
+              "type": "semantic",
+              "value": "existing tests",
+              "weight": 0.95
+            },
+            {
+              "classification": "functional_objective",
+              "derived_from": null,
+              "origin": "context_need_question",
+              "priority": 95,
+              "protected": false,
+              "required": false,
+              "section": "functional_objective",
+              "signals": [
+                "functional_objective",
+                "multiword_concept",
+                "same_paragraph_as_identifier"
+              ],
+              "source": "user",
+              "type": "semantic",
+              "value": "patterns cover",
+              "weight": 0.95
+            }
+          ]
+        },
+        "query_plan": {},
+        "references_detected": [],
+        "relationships_followed": [],
+        "relationships_not_followed": [],
+        "request": {
+          "demand_id": "demand_51b883dca9dba3d8",
+          "repository": "oalangomes/NeuroTrack_MS",
+          "repository_hint": "oalangomes/NeuroTrack_MS",
+          "resolution_mode": "need_driven",
+          "revision": null,
+          "step_id": "context-stage_88b99db6ab7514c1"
+        },
+        "schema_version": 2,
+        "selected": [],
+        "step_id": "context-stage_88b99db6ab7514c1",
+        "telemetry": {
+          "candidate_count_by_provider": {},
+          "context_tokens_by_source_type": {},
+          "selected_count_by_provider": {}
+        },
+        "unresolved_references": []
+      },
+      "selected_evidence": []
+    }
+  },
+  "provider_calls": [
+    {
+      "candidates_admitted": 0,
+      "candidates_returned": 0,
+      "context_need_ref": "benchmark006-native-implementation",
+      "directly_observable": {
+        "candidates_admitted": true,
+        "candidates_returned": true,
+        "requested_max_candidates": true
+      },
+      "global_candidate_budget_remaining_best_evidence": 100,
+      "global_cumulative_after": 0,
+      "global_cumulative_before": 0,
+      "mode": "discovery",
+      "ordinal": 0,
+      "provider": "solr-knowledge",
+      "provider_candidate_budget_remaining": 80,
+      "provider_cumulative_after": 0,
+      "provider_cumulative_before": 0,
+      "reason": null,
+      "requested_max_candidates_best_evidence": 80,
+      "status": "success"
+    },
+    {
+      "candidates_admitted": 0,
+      "candidates_returned": 0,
+      "context_need_ref": "benchmark006-native-implementation",
+      "directly_observable": {
+        "candidates_admitted": true,
+        "candidates_returned": true,
+        "requested_max_candidates": true
+      },
+      "global_candidate_budget_remaining_best_evidence": 100,
+      "global_cumulative_after": 0,
+      "global_cumulative_before": 0,
+      "mode": "discovery",
+      "ordinal": 1,
+      "provider": "repository-knowledge",
+      "provider_candidate_budget_remaining": 80,
+      "provider_cumulative_after": 0,
+      "provider_cumulative_before": 0,
+      "reason": "manifest_not_configured",
+      "requested_max_candidates_best_evidence": 80,
+      "status": "skipped"
+    },
+    {
+      "candidates_admitted": 0,
+      "candidates_returned": 0,
+      "context_need_ref": "benchmark006-native-implementation",
+      "directly_observable": {
+        "candidates_admitted": false,
+        "candidates_returned": false,
+        "requested_max_candidates": false
+      },
+      "global_candidate_budget_remaining_best_evidence": 100,
+      "global_cumulative_after": 0,
+      "global_cumulative_before": 0,
+      "mode": "discovery",
+      "ordinal": 2,
+      "provider": "github-issues",
+      "provider_candidate_budget_remaining": null,
+      "provider_cumulative_after": 0,
+      "provider_cumulative_before": 0,
+      "reason": "provider_not_capable",
+      "requested_max_candidates_best_evidence": null,
+      "status": "skipped"
+    },
+    {
+      "candidates_admitted": 0,
+      "candidates_returned": 0,
+      "context_need_ref": "benchmark006-native-tests",
+      "directly_observable": {
+        "candidates_admitted": true,
+        "candidates_returned": true,
+        "requested_max_candidates": true
+      },
+      "global_candidate_budget_remaining_best_evidence": 100,
+      "global_cumulative_after": 0,
+      "global_cumulative_before": 0,
+      "mode": "discovery",
+      "ordinal": 3,
+      "provider": "solr-knowledge",
+      "provider_candidate_budget_remaining": 80,
+      "provider_cumulative_after": 0,
+      "provider_cumulative_before": 0,
+      "reason": null,
+      "requested_max_candidates_best_evidence": 80,
+      "status": "success"
+    },
+    {
+      "candidates_admitted": 0,
+      "candidates_returned": 0,
+      "context_need_ref": "benchmark006-native-tests",
+      "directly_observable": {
+        "candidates_admitted": true,
+        "candidates_returned": true,
+        "requested_max_candidates": true
+      },
+      "global_candidate_budget_remaining_best_evidence": 100,
+      "global_cumulative_after": 0,
+      "global_cumulative_before": 0,
+      "mode": "discovery",
+      "ordinal": 4,
+      "provider": "repository-knowledge",
+      "provider_candidate_budget_remaining": 80,
+      "provider_cumulative_after": 0,
+      "provider_cumulative_before": 0,
+      "reason": "manifest_not_configured",
+      "requested_max_candidates_best_evidence": 80,
+      "status": "skipped"
+    },
+    {
+      "candidates_admitted": 0,
+      "candidates_returned": 0,
+      "context_need_ref": "benchmark006-native-tests",
+      "directly_observable": {
+        "candidates_admitted": false,
+        "candidates_returned": false,
+        "requested_max_candidates": false
+      },
+      "global_candidate_budget_remaining_best_evidence": 100,
+      "global_cumulative_after": 0,
+      "global_cumulative_before": 0,
+      "mode": "discovery",
+      "ordinal": 5,
+      "provider": "github-issues",
+      "provider_candidate_budget_remaining": null,
+      "provider_cumulative_after": 0,
+      "provider_cumulative_before": 0,
+      "reason": "provider_not_capable",
+      "requested_max_candidates_best_evidence": null,
+      "status": "skipped"
+    },
+    {
+      "candidates_admitted": 0,
+      "candidates_returned": 0,
+      "context_need_ref": "benchmark006-native-implementation",
+      "directly_observable": {
+        "candidates_admitted": true,
+        "candidates_returned": true,
+        "requested_max_candidates": true
+      },
+      "global_candidate_budget_remaining_best_evidence": 100,
+      "global_cumulative_after": 0,
+      "global_cumulative_before": 0,
+      "mode": "discovery",
+      "ordinal": 6,
+      "provider": "solr-knowledge",
+      "provider_candidate_budget_remaining": 80,
+      "provider_cumulative_after": 0,
+      "provider_cumulative_before": 0,
+      "reason": null,
+      "requested_max_candidates_best_evidence": 80,
+      "status": "success"
+    },
+    {
+      "candidates_admitted": 0,
+      "candidates_returned": 0,
+      "context_need_ref": "benchmark006-native-implementation",
+      "directly_observable": {
+        "candidates_admitted": true,
+        "candidates_returned": true,
+        "requested_max_candidates": true
+      },
+      "global_candidate_budget_remaining_best_evidence": 100,
+      "global_cumulative_after": 0,
+      "global_cumulative_before": 0,
+      "mode": "discovery",
+      "ordinal": 7,
+      "provider": "repository-knowledge",
+      "provider_candidate_budget_remaining": 80,
+      "provider_cumulative_after": 0,
+      "provider_cumulative_before": 0,
+      "reason": "manifest_not_configured",
+      "requested_max_candidates_best_evidence": 80,
+      "status": "skipped"
+    },
+    {
+      "candidates_admitted": 0,
+      "candidates_returned": 0,
+      "context_need_ref": "benchmark006-native-tests",
+      "directly_observable": {
+        "candidates_admitted": true,
+        "candidates_returned": true,
+        "requested_max_candidates": true
+      },
+      "global_candidate_budget_remaining_best_evidence": 100,
+      "global_cumulative_after": 0,
+      "global_cumulative_before": 0,
+      "mode": "discovery",
+      "ordinal": 8,
+      "provider": "solr-knowledge",
+      "provider_candidate_budget_remaining": 80,
+      "provider_cumulative_after": 0,
+      "provider_cumulative_before": 0,
+      "reason": null,
+      "requested_max_candidates_best_evidence": 80,
+      "status": "success"
+    },
+    {
+      "candidates_admitted": 0,
+      "candidates_returned": 0,
+      "context_need_ref": "benchmark006-native-tests",
+      "directly_observable": {
+        "candidates_admitted": true,
+        "candidates_returned": true,
+        "requested_max_candidates": true
+      },
+      "global_candidate_budget_remaining_best_evidence": 100,
+      "global_cumulative_after": 0,
+      "global_cumulative_before": 0,
+      "mode": "discovery",
+      "ordinal": 9,
+      "provider": "repository-knowledge",
+      "provider_candidate_budget_remaining": 80,
+      "provider_cumulative_after": 0,
+      "provider_cumulative_before": 0,
+      "reason": "manifest_not_configured",
+      "requested_max_candidates_best_evidence": 80,
+      "status": "skipped"
+    }
+  ],
+  "run_id": "benchmark006-native-dfb1b060adb0",
+  "schema_version": 1
+}
