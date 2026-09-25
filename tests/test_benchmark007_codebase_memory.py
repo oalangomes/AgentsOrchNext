@@ -27,6 +27,15 @@ CLIENT = _load(
 )
 
 
+def _load_backend_module():
+    sys.modules["codebase_memory_normalize"] = NORMALIZE
+    sys.modules["codebase_memory_mcp_client"] = CLIENT
+    return _load(
+        "benchmark007_codebase_memory_backend",
+        "codebase_memory_backend.py",
+    )
+
+
 def test_cbm_normalization_deduplicates_nodes_before_k(tmp_path: Path) -> None:
     service_ref = (
         "src/modules/medicationUsage/services/medicationUsageHistoryService.js"
@@ -644,3 +653,13 @@ def test_cbm_structural_alignment_is_separate_from_provider_score(tmp_path: Path
     assert results[0].query_alignment_score == 2 / 3
     assert results[0].metadata["provider_score_source"] == "cbm_score_clamped"
     assert results[0].metadata["alignment_score_source"] == "intent_token_overlap"
+
+
+def test_backend_imports_search_code_helper() -> None:
+    backend = _load_backend_module()
+    assert backend.search_code_arguments is NORMALIZE.search_code_arguments
+
+
+def test_backend_imports_enrichment_row_helper() -> None:
+    backend = _load_backend_module()
+    assert backend.search_rows_from_payload is NORMALIZE.search_rows_from_payload
