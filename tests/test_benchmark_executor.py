@@ -344,6 +344,8 @@ def test_sap_workflow_resolves_frozen_corpus_before_backends() -> None:
 
     assert corpus_step < ollama_step < solr_step
     assert "github_corpus_checkout" in workflow
+    assert 'runner_labels = ["ollama"] if plan["requirements"]["ollama"] else []' in workflow
+    assert "required_labels_json: ${{ needs.preflight.outputs.runner_labels }}" in workflow
     assert workflow.count("benchmark_spec={plan['benchmark_spec']}") == 2
     assert workflow.count("github_corpus_checkout={str(plan['requirements'].get('github_corpus_checkout', False)).lower()}") == 2
     assert 'gh auth status --hostname github.com' in workflow
@@ -364,3 +366,17 @@ def test_sap_workflow_resolves_frozen_corpus_before_backends() -> None:
     assert 'stream.write(f"env_var={spec.corpus_env_var}\\n")' in workflow
     assert 'stream.write(f"directory={spec.corpus_directory_name}\\n")' in workflow
     assert 'stream.write(f"repository={spec.corpus_repository}\\\\n")' not in workflow
+
+
+def test_runner_routing_honors_functional_capability_labels() -> None:
+    routing = (
+        Path(__file__).resolve().parents[1]
+        / ".github"
+        / "workflows"
+        / "runner-routing.yml"
+    ).read_text(encoding="utf-8")
+
+    assert "required_labels_json:" in routing
+    assert 'REQUIRED_LABELS_JSON: ${{ inputs.required_labels_json || \'[]\' }}' in routing
+    assert '[\"self-hosted\", \"linux\", \"local-runner\"] + $required | unique' in routing
+    assert 'contains($required)' in routing
