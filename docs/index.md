@@ -118,6 +118,7 @@ Each affected document states which parts remain reusable.
 - [Context resolution regression 003](benchmarks/context-resolution-regression-003.md)
 - [Local semantic regression 004](benchmarks/local-semantic-regression-004.md)
 - [Context gate benchmark 006](benchmarks/context-gate-benchmark-006-2026-08-14.md)
+- [Benchmark 007 — Codebase Memory MCP](benchmarks/benchmark-007-codebase-memory-mcp-2026-09-25.md)
 
 Benchmarks evaluate runtime behavior; they are not product semantics or sources
 of architectural authority.
