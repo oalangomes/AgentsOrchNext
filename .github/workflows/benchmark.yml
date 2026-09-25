@@ -135,7 +135,7 @@ jobs:
               stream.write(f"solr_instances={plan['requirements'].get('solr_instances', 1)}\n")
               stream.write(f"benchmark_spec={plan['benchmark_spec']}\n")
               stream.write(f"github_corpus_checkout={str(plan['requirements'].get('github_corpus_checkout', False)).lower()}\n")
-              runner_labels = ["agentsorchnext"] if plan["requirements"]["ollama"] else []
+              runner_labels = []
               stream.write(f"runner_labels={json.dumps(runner_labels, separators=(',', ':'))}\n")
           PY
 
@@ -328,6 +328,11 @@ jobs:
           if [[ -n "$gateway" ]]; then
             candidates+=("http://${gateway}:11434")
           fi
+          wsl_host="$(awk '/^nameserver[[:space:]]+/ {print $2; exit}' /etc/resolv.conf 2>/dev/null || true)"
+          if [[ -n "$wsl_host" ]]; then
+            candidates+=("http://${wsl_host}:11434")
+          fi
+          candidates+=("http://host.docker.internal:11434")
           resolved=""
           tags=""
           for candidate in "${candidates[@]}"; do
