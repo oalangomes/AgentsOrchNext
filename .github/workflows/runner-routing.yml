@@ -23,6 +23,11 @@ on:
         required: false
         type: string
         default: "false"
+      required_labels_json:
+        description: Additional functional runner labels required by the workload
+        required: false
+        type: string
+        default: "[]"
     secrets:
       ACTIONS_ADMIN_READ_TOKEN:
         required: false
@@ -54,14 +59,25 @@ jobs:
           HAS_SELF_FORCE: ${{ inputs.has_self_force || 'false' }}
           HAS_SELF: ${{ inputs.has_self || 'false' }}
           HAS_SELF_SKIP: ${{ inputs.has_self_skip || 'false' }}
+          REQUIRED_LABELS_JSON: ${{ inputs.required_labels_json || '[]' }}
         shell: bash
         run: |
           set -euo pipefail
 
-          SELF_RUNNER='["self-hosted","linux","local-runner"]'
+          SELF_RUNNER="$(
+            jq -cn --argjson required "${REQUIRED_LABELS_JSON}" '
+              if ($required | type) != "array"
+                 or any($required[]; (type != "string") or (test("^[A-Za-z0-9._-]+$") | not))
+              then error("invalid required runner labels")
+              else ["self-hosted", "linux", "local-runner"] + $required | unique
+              end
+            '
+          )"
           GITHUB_RUNNER="${SELF_RUNNER}"
 
           echo "INPUT_MODE=${INPUT_MODE}"
+          echo "REQUIRED_LABELS_JSON=${REQUIRED_LABELS_JSON}"
+          echo "RESOLVED_RUNNER_LABELS=${SELF_RUNNER}"
           echo "HAS_SELF_FORCE=${HAS_SELF_FORCE}"
           echo "HAS_SELF=${HAS_SELF}"
           echo "HAS_SELF_SKIP=${HAS_SELF_SKIP}"
@@ -106,12 +122,12 @@ jobs:
 
             runners_json="$(gh api "repos/${REPO}/actions/runners" --paginate)"
             available="$(
-              echo "${runners_json}" | jq -r '
+              echo "${runners_json}" | jq -r --argjson required "${SELF_RUNNER}" '
                 [
                   .runners[]
                   | select(.status == "online")
                   | select(.busy == false)
-                  | select([.labels[].name] | contains(["self-hosted", "linux", "local-runner"]))
+                  | select([.labels[].name] | contains($required))
                 ]
                 | length
               '
