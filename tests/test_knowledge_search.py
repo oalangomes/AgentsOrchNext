@@ -612,6 +612,8 @@ def test_retrieval_config_defaults_to_current_lexical_behavior() -> None:
     assert config.ltr.enabled is False
     assert config.dense.embedding.provider == "ollama"
     assert config.dense.embedding.model == "embeddinggemma"
+    assert config.dense.embedding.timeout_seconds is None
+    assert config.dense.embedding.request_batch_size is None
 
 
 def test_hybrid_requires_dense() -> None:
@@ -884,3 +886,57 @@ def test_backend_support_is_not_confused_with_configuration_semantics(
     retrieval = config.context_providers["local-semantic-code"].settings["retrieval"]
     assert isinstance(retrieval, dict)
     assert retrieval["dense"]["enabled"] is True
+
+def test_retrieval_embedding_transport_controls_round_trip_without_backend_leakage() -> None:
+    config = RetrievalConfig.from_mapping(
+        {
+            "dense": {
+                "enabled": True,
+                "embedding": {
+                    "provider": "ollama",
+                    "model": "embeddinggemma",
+                    "request_batch_size": 32,
+                    "timeout_seconds": 120,
+                },
+            }
+        }
+    )
+
+    embedding = config.dense.embedding
+    assert embedding.provider == "ollama"
+    assert embedding.model == "embeddinggemma"
+    assert embedding.request_batch_size == 32
+    assert embedding.timeout_seconds == 120.0
+    assert embedding.to_mapping() == {
+        "provider": "ollama",
+        "model": "embeddinggemma",
+        "timeout_seconds": 120.0,
+        "request_batch_size": 32,
+    }
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("request_batch_size", 0),
+        ("timeout_seconds", 0),
+        ("timeout_seconds", float("inf")),
+    ],
+)
+def test_retrieval_embedding_transport_controls_fail_closed(
+    field: str,
+    value: object,
+) -> None:
+    with pytest.raises(RetrievalConfigurationError):
+        RetrievalConfig.from_mapping(
+            {
+                "dense": {
+                    "enabled": True,
+                    "embedding": {
+                        "provider": "ollama",
+                        "model": "embeddinggemma",
+                        field: value,
+                    },
+                }
+            }
+        )

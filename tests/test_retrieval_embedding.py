@@ -11,6 +11,7 @@ from urllib.request import Request
 import pytest
 
 import agentsorch.knowledge.embedding as embedding_module
+from agentsorch.knowledge.backends.solr import solr_embedding_provider
 from agentsorch.knowledge.embedding import (
     VECTOR_EMBEDDING_SERIALIZATION_VERSION,
     OllamaEmbeddingProvider,
@@ -19,6 +20,7 @@ from agentsorch.knowledge.embedding import (
     ProjectionV3EmbeddingSerializer,
     vector_embedding_serializer_fingerprint,
 )
+from agentsorch.knowledge.retrieval import RetrievalConfig
 
 
 def test_embedding_contract_is_backend_neutral() -> None:
@@ -180,3 +182,30 @@ def test_ollama_embedding_http_error_preserves_bounded_diagnostics(
         == "input exceeds maximum context length and cannot be truncated further"
     )
     assert calls == 1
+
+
+def test_solr_embedding_provider_honors_explicit_transport_controls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OLLAMA_URL", "http://127.0.0.1:11434")
+    retrieval = RetrievalConfig.from_mapping(
+        {
+            "dense": {
+                "enabled": True,
+                "embedding": {
+                    "provider": "ollama",
+                    "model": "embeddinggemma",
+                    "request_batch_size": 32,
+                    "timeout_seconds": 120,
+                },
+            }
+        }
+    )
+
+    provider = solr_embedding_provider(retrieval)
+
+    assert isinstance(provider, OllamaEmbeddingProvider)
+    assert provider.url == "http://127.0.0.1:11434"
+    assert provider.model_id == "embeddinggemma"
+    assert provider.request_batch_size == 32
+    assert provider.timeout_seconds == 120.0

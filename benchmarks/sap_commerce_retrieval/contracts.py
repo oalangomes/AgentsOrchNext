@@ -18,6 +18,8 @@ RRF_K = 60
 INDEX_MAX_FILES = 65_000
 INDEX_MAX_FILE_BYTES = 1_000_000
 INDEX_MAX_TOTAL_BYTES = 512_000_000
+EMBEDDING_REQUEST_BATCH_SIZE = 32
+EMBEDDING_TIMEOUT_SECONDS = 120
 SAP_PACK_ID = "sap.commerce"
 SAP_PACK_VERSION = "8"
 
@@ -48,6 +50,8 @@ class SapBenchmarkArmControls:
     index_max_total_bytes: int
     embedding_provider: str
     embedding_model: str
+    embedding_request_batch_size: int
+    embedding_timeout_seconds: int
     embedding_serializer: str
     projection_version: str
     projection_fingerprint: str
@@ -81,6 +85,8 @@ class SapBenchmarkArmControls:
             "index_max_total_bytes": self.index_max_total_bytes,
             "embedding_provider": self.embedding_provider,
             "embedding_model": self.embedding_model,
+            "embedding_request_batch_size": self.embedding_request_batch_size,
+            "embedding_timeout_seconds": self.embedding_timeout_seconds,
             "embedding_serializer": self.embedding_serializer,
             "projection_version": self.projection_version,
             "projection_fingerprint": self.projection_fingerprint,
@@ -119,6 +125,8 @@ def controls_from_mapping(value: Mapping[str, Any]) -> SapBenchmarkArmControls:
         "index_max_total_bytes",
         "embedding_provider",
         "embedding_model",
+        "embedding_request_batch_size",
+        "embedding_timeout_seconds",
         "embedding_serializer",
         "projection_version",
         "projection_fingerprint",
@@ -163,6 +171,14 @@ def controls_from_mapping(value: Mapping[str, Any]) -> SapBenchmarkArmControls:
         index_max_total_bytes=_integer(value["index_max_total_bytes"], "index_max_total_bytes"),
         embedding_provider=_text(value["embedding_provider"], "embedding_provider"),
         embedding_model=_text(value["embedding_model"], "embedding_model"),
+        embedding_request_batch_size=_integer(
+            value["embedding_request_batch_size"],
+            "embedding_request_batch_size",
+        ),
+        embedding_timeout_seconds=_integer(
+            value["embedding_timeout_seconds"],
+            "embedding_timeout_seconds",
+        ),
         embedding_serializer=_text(value["embedding_serializer"], "embedding_serializer"),
         projection_version=_text(value["projection_version"], "projection_version"),
         projection_fingerprint=_fingerprint_value(
@@ -218,6 +234,14 @@ def validate_arm_controls(controls: SapBenchmarkArmControls) -> None:
             "v1 freezes large-corpus indexing limits at "
             f"{INDEX_MAX_FILES} files / {INDEX_MAX_FILE_BYTES} bytes per file / "
             f"{INDEX_MAX_TOTAL_BYTES} total bytes"
+        )
+    if controls.embedding_request_batch_size != EMBEDDING_REQUEST_BATCH_SIZE:
+        raise SapBenchmarkContractError(
+            f"v1 freezes embedding request batch size at {EMBEDDING_REQUEST_BATCH_SIZE}"
+        )
+    if controls.embedding_timeout_seconds != EMBEDDING_TIMEOUT_SECONDS:
+        raise SapBenchmarkContractError(
+            f"v1 freezes embedding timeout at {EMBEDDING_TIMEOUT_SECONDS}s"
         )
     if controls.context_budget not in CONTEXT_BUDGETS:
         raise SapBenchmarkContractError(

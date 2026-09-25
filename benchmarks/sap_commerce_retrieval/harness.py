@@ -54,6 +54,8 @@ from agentsorch.models import UserRequest
 
 from benchmarks.sap_commerce_retrieval.contracts import (
     CANDIDATE_BUDGET,
+    EMBEDDING_REQUEST_BATCH_SIZE,
+    EMBEDDING_TIMEOUT_SECONDS,
     GENERIC_ARM,
     RRF_K,
     SAP_ARM,
@@ -231,6 +233,8 @@ def retrieval_config() -> RetrievalConfig:
                 "embedding": {
                     "provider": "ollama",
                     "model": "embeddinggemma",
+                    "request_batch_size": EMBEDDING_REQUEST_BATCH_SIZE,
+                    "timeout_seconds": EMBEDDING_TIMEOUT_SECONDS,
                 },
             },
             "hybrid": {"enabled": True, "strategy": "rrf"},
@@ -557,6 +561,9 @@ def index_arm(
         f"{snapshot.embedding_serializer_mode}@{snapshot.embedding_serializer_version}:"
         f"{snapshot.embedding_serializer_fingerprint}"
     )
+    embedding = retrieval.dense.embedding
+    if embedding.request_batch_size is None or embedding.timeout_seconds is None:
+        raise ValueError("SAP benchmark embedding transport controls must be explicit")
     controls = SapBenchmarkArmControls(
         arm=arm,
         corpus_repository=repository_id,
@@ -576,6 +583,8 @@ def index_arm(
         index_max_total_bytes=runtime.indexer.config.max_total_bytes,
         embedding_provider=snapshot.embedding_provider,
         embedding_model=snapshot.embedding_model,
+        embedding_request_batch_size=embedding.request_batch_size,
+        embedding_timeout_seconds=int(embedding.timeout_seconds),
         embedding_serializer=serializer,
         projection_version=snapshot.projection_version,
         projection_fingerprint=snapshot.projection_fingerprint,

@@ -39,6 +39,8 @@ context_providers:
           embedding:
             provider: ollama
             model: embeddinggemma
+            request_batch_size: 32
+            timeout_seconds: 120
         hybrid:
           enabled: true
           strategy: rrf

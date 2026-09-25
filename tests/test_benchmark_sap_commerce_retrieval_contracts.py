@@ -40,6 +40,8 @@ def _controls(arm: str) -> dict[str, object]:
         "index_max_total_bytes": 512_000_000,
         "embedding_provider": "ollama",
         "embedding_model": "embeddinggemma",
+        "embedding_request_batch_size": 32,
+        "embedding_timeout_seconds": 120,
         "embedding_serializer": "projection-v3",
         "projection_version": "3",
         "projection_fingerprint": "sha256:" + "b" * 64,
@@ -92,6 +94,8 @@ def test_g0_g1_pair_is_comparable_only_for_declared_treatment_difference() -> No
         ("index_max_files", 64_999),
         ("index_max_total_bytes", 511_999_999),
         ("embedding_model", "other-model"),
+        ("embedding_request_batch_size", 31),
+        ("embedding_timeout_seconds", 30),
         ("projection_fingerprint", "sha256:" + "f" * 64),
         ("context_budget", 8192),
     ],
@@ -105,6 +109,8 @@ def test_comparison_rejects_control_drift(field: str, value: object) -> None:
         "candidate_budget",
         "index_max_files",
         "index_max_total_bytes",
+        "embedding_request_batch_size",
+        "embedding_timeout_seconds",
     }:
         with pytest.raises(SapBenchmarkContractError):
             controls_from_mapping(changed)
