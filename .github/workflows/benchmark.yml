@@ -40,6 +40,7 @@ jobs:
       solr_instances: ${{ steps.plan.outputs.solr_instances }}
       benchmark_spec: ${{ steps.plan.outputs.benchmark_spec }}
       github_corpus_checkout: ${{ steps.plan.outputs.github_corpus_checkout }}
+      runner_labels: ${{ steps.plan.outputs.runner_labels }}
     steps:
       - name: Establish trusted execution identity
         id: trust
@@ -134,6 +135,8 @@ jobs:
               stream.write(f"solr_instances={plan['requirements'].get('solr_instances', 1)}\n")
               stream.write(f"benchmark_spec={plan['benchmark_spec']}\n")
               stream.write(f"github_corpus_checkout={str(plan['requirements'].get('github_corpus_checkout', False)).lower()}\n")
+              runner_labels = ["ollama"] if plan["requirements"]["ollama"] else []
+              stream.write(f"runner_labels={json.dumps(runner_labels, separators=(',', ':'))}\n")
           PY
 
   route-runner:
@@ -142,6 +145,7 @@ jobs:
     uses: ./.github/workflows/runner-routing.yml
     with:
       runner_mode: self
+      required_labels_json: ${{ needs.preflight.outputs.runner_labels }}
 
   execute:
     name: Execute governed benchmark
