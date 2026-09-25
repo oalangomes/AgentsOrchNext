@@ -1,0 +1,770 @@
+{
+  "benchmark": "007-codebase-memory-external-code-intelligence-v1",
+  "codebase_memory": {
+    "allowed_root": "/tmp/tmp.FAaQgGwRSJ/neurotrack",
+    "binary": "/home/alangomes/.local/bin/codebase-memory-mcp",
+    "cache_dir": "/tmp/tmp.FAaQgGwRSJ/cbm-cache",
+    "index_duration_ms": 7913,
+    "index_result": {
+      "adr_hint": "Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.",
+      "adr_present": false,
+      "artifact_present": false,
+      "edges": 25837,
+      "excluded": {
+        "count": 1,
+        "dirs": [
+          ".vscode"
+        ],
+        "truncated": false
+      },
+      "expected_edges": 25837,
+      "expected_nodes": 9691,
+      "logfile": "/tmp/tmp.FAaQgGwRSJ/cbm-cache/logs/tmp-tmp.FAaQgGwRSJ-neurotrack-1790302128.log",
+      "nodes": 9691,
+      "not_indexed_files": {
+        "count": 85,
+        "files": [
+          {
+            "path": ".env.test",
+            "reason": "gitignore"
+          },
+          {
+            "path": "reports/mutation/mutation.html",
+            "reason": "gitignore"
+          },
+          {
+            "path": "docs/assets/diagrams/C4_Code_Summary_Export.svg",
+            "reason": "ignored-suffix"
+          },
+          {
+            "path": "docs/assets/diagrams/C4_Code_Tasks_Subtask_Delete.svg",
+            "reason": "ignored-suffix"
+          },
+          {
+            "path": "docs/assets/diagrams/C4_Code_User_Profile_Preferences_Security.svg",
+            "reason": "ignored-suffix"
+          }
+        ],
+        "note": "Excluded by design (gitignore/.cbmignore/skip-lists); examples only — full list in 'logfile'.",
+        "truncated": true
+      },
+      "not_indexed_files_count": 85,
+      "parse_partial": {
+        "count": 1,
+        "files": [
+          {
+            "error_ranges": "143-143",
+            "path": ".env.example"
+          }
+        ],
+        "note": "Indexed, but constructs in these line ranges may be missing (best-effort signal); examples only — full list via index_status or 'logfile'.",
+        "truncated": false
+      },
+      "parse_partial_count": 1,
+      "parse_unusable_count": 0,
+      "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+      "skipped_count": 0,
+      "status": "indexed"
+    },
+    "index_stderr_tail": [],
+    "index_tool_calls": [
+      {
+        "arguments": {
+          "mode": "full",
+          "repo_path": "/tmp/tmp.FAaQgGwRSJ/neurotrack"
+        },
+        "duration_ms": 3917,
+        "is_error": false,
+        "tool": "index_repository"
+      }
+    ],
+    "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+    "version": "codebase-memory-mcp 0.11.0"
+  },
+  "runtime_backend": {
+    "arm": "trace",
+    "backend": "codebase-memory",
+    "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+    "searches": [
+      {
+        "arm": "trace",
+        "candidates_returned": 26,
+        "duplicate_nodes_collapsed": 32,
+        "duration_ms": 3742,
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 33,
+        "output_truncated": true,
+        "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+        "queries": [
+          {
+            "format": "json",
+            "limit": 80,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+            "query": "get_medication_history existing services Which existing be reused Which existing services data-access shortcut medication history"
+          },
+          {
+            "depth": 2,
+            "direction": "both",
+            "format": "json",
+            "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory",
+            "include_tests": true,
+            "limit": 80,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+          },
+          {
+            "depth": 2,
+            "direction": "both",
+            "format": "json",
+            "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory",
+            "include_tests": true,
+            "limit": 80,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+          },
+          {
+            "depth": 2,
+            "direction": "both",
+            "format": "json",
+            "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.challenge.services.challengeService.getChallengeHistory",
+            "include_tests": true,
+            "limit": 80,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+          },
+          {
+            "depth": 2,
+            "direction": "both",
+            "format": "json",
+            "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.ai.services.promptService.getPromptHistory",
+            "include_tests": true,
+            "limit": 80,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+          },
+          {
+            "format": "json",
+            "limit": 80,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+            "qn_pattern": "^(?:tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.services\\.medicationUsageService\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageService\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.challenge\\.services\\.challengeService\\.getChallengeHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.ai\\.services\\.promptService\\.getPromptHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.services\\.medicationUsageService\\.sanitizeObject|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.safeMongoQuery\\.safeFind|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageService\\.sanitizeObject|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.safeMongoQuery\\.buildSafeMongoFilter|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medication\\.services\\.medicationInsightService\\.generateMedicationInsights|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.controllers\\.medicationReportController\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.controllers\\.medicationReportController\\.exportUsage|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.summary\\.services\\.dailyMemoryService\\.buildInsight|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.challenge\\.controllers\\.challengeController\\.history|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.ai\\.controllers\\.aiController\\.getHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.ai\\.tests\\.controllers\\.aiController\\.test)$",
+            "semantic_limit": 0
+          }
+        ],
+        "raw_nodes_considered": 80,
+        "raw_nodes_observed": 80,
+        "raw_nodes_without_source": 10,
+        "trace_depth": 2,
+        "trace_include_tests": true,
+        "trace_path_calls": 4,
+        "trace_path_errors": [],
+        "trace_path_successes": 4,
+        "trace_qualified_names": 11,
+        "trace_resolved_qualified_names": 15,
+        "trace_seed_count": 4,
+        "trace_seed_qns": [
+          "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory",
+          "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory",
+          "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.challenge.services.challengeService.getChallengeHistory",
+          "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.ai.services.promptService.getPromptHistory"
+        ]
+      },
+      {
+        "arm": "trace",
+        "candidates_returned": 2,
+        "duplicate_nodes_collapsed": 3,
+        "duration_ms": 94,
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 2,
+        "output_truncated": false,
+        "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+        "queries": [
+          {
+            "format": "json",
+            "limit": 56,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+            "query": "get_medication_history cover authorization relevant limits existing tests patterns cover Which existing medication history"
+          },
+          {
+            "depth": 2,
+            "direction": "both",
+            "format": "json",
+            "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medication.tests.services.medicationInsightService.test.get",
+            "include_tests": true,
+            "limit": 56,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+          },
+          {
+            "depth": 2,
+            "direction": "both",
+            "format": "json",
+            "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationUsage.controllers.medicationUsageController.getUsageHistory",
+            "include_tests": true,
+            "limit": 56,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+          },
+          {
+            "depth": 2,
+            "direction": "both",
+            "format": "json",
+            "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory",
+            "include_tests": true,
+            "limit": 56,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+          },
+          {
+            "depth": 2,
+            "direction": "both",
+            "format": "json",
+            "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory",
+            "include_tests": true,
+            "limit": 56,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+          },
+          {
+            "format": "json",
+            "limit": 56,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+            "qn_pattern": "^(?:tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medication\\.tests\\.services\\.medicationInsightService\\.test\\.get|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.controllers\\.medicationUsageController\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.services\\.medicationUsageService\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageService\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.middlewares\\.responseHandler\\.successResponse|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageHistoryService\\.listMedicationUsages|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.controllers\\.medicationUsageController\\.validateMedicationId|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.controllers\\.medicationUsageController\\.handleDomainError|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.controllers\\.medicationUsageController\\.medicationNotFound|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.safeMongoQuery\\.safeFind|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.safeMongoQuery\\.safeExists|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.safeMongoQuery\\.safeCountDocuments|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.messageUtils\\.getMessage|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.middlewares\\.responseHandler\\.errorResponse|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageHistoryService\\.asObjectId|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageHistoryService\\.positiveInteger|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageHistoryService\\.medicationOwnerFilter|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageHistoryService\\.buildUsageFilter|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.logger\\.error|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.tests\\.medicationUsageController\\.test|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.services\\.medicationUsageService\\.sanitizeObject|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageService\\.sanitizeObject|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.safeMongoQuery\\.buildSafeMongoFilter|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medication\\.services\\.medicationInsightService\\.generateMedicationInsights|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.controllers\\.medicationReportController\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.controllers\\.medicationReportController\\.exportUsage|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.summary\\.services\\.dailyMemoryService\\.buildInsight)$",
+            "semantic_limit": 0
+          }
+        ],
+        "raw_nodes_considered": 56,
+        "raw_nodes_observed": 56,
+        "raw_nodes_without_source": 10,
+        "trace_depth": 2,
+        "trace_include_tests": true,
+        "trace_path_calls": 4,
+        "trace_path_errors": [],
+        "trace_path_successes": 4,
+        "trace_qualified_names": 23,
+        "trace_resolved_qualified_names": 27,
+        "trace_seed_count": 4,
+        "trace_seed_qns": [
+          "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medication.tests.services.medicationInsightService.test.get",
+          "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationUsage.controllers.medicationUsageController.getUsageHistory",
+          "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory",
+          "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory"
+        ]
+      },
+      {
+        "arm": "trace",
+        "candidates_returned": 33,
+        "duplicate_nodes_collapsed": 32,
+        "duration_ms": 101,
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 33,
+        "output_truncated": false,
+        "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+        "queries": [
+          {
+            "format": "json",
+            "limit": 80,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+            "query": "get_medication_history existing services Which existing be reused Which existing services data-access shortcut medication history"
+          },
+          {
+            "depth": 2,
+            "direction": "both",
+            "format": "json",
+            "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory",
+            "include_tests": true,
+            "limit": 80,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+          },
+          {
+            "depth": 2,
+            "direction": "both",
+            "format": "json",
+            "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory",
+            "include_tests": true,
+            "limit": 80,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+          },
+          {
+            "depth": 2,
+            "direction": "both",
+            "format": "json",
+            "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.challenge.services.challengeService.getChallengeHistory",
+            "include_tests": true,
+            "limit": 80,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+          },
+          {
+            "depth": 2,
+            "direction": "both",
+            "format": "json",
+            "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.ai.services.promptService.getPromptHistory",
+            "include_tests": true,
+            "limit": 80,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+          },
+          {
+            "format": "json",
+            "limit": 80,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+            "qn_pattern": "^(?:tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.services\\.medicationUsageService\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageService\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.challenge\\.services\\.challengeService\\.getChallengeHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.ai\\.services\\.promptService\\.getPromptHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.services\\.medicationUsageService\\.sanitizeObject|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.safeMongoQuery\\.safeFind|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageService\\.sanitizeObject|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.safeMongoQuery\\.buildSafeMongoFilter|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medication\\.services\\.medicationInsightService\\.generateMedicationInsights|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.controllers\\.medicationReportController\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.controllers\\.medicationReportController\\.exportUsage|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.summary\\.services\\.dailyMemoryService\\.buildInsight|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.challenge\\.controllers\\.challengeController\\.history|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.ai\\.controllers\\.aiController\\.getHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.ai\\.tests\\.controllers\\.aiController\\.test)$",
+            "semantic_limit": 0
+          }
+        ],
+        "raw_nodes_considered": 80,
+        "raw_nodes_observed": 80,
+        "raw_nodes_without_source": 10,
+        "trace_depth": 2,
+        "trace_include_tests": true,
+        "trace_path_calls": 4,
+        "trace_path_errors": [],
+        "trace_path_successes": 4,
+        "trace_qualified_names": 11,
+        "trace_resolved_qualified_names": 15,
+        "trace_seed_count": 4,
+        "trace_seed_qns": [
+          "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory",
+          "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory",
+          "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.challenge.services.challengeService.getChallengeHistory",
+          "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.ai.services.promptService.getPromptHistory"
+        ]
+      },
+      {
+        "arm": "trace",
+        "candidates_returned": 1,
+        "duplicate_nodes_collapsed": 1,
+        "duration_ms": 91,
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 1,
+        "output_truncated": false,
+        "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+        "queries": [
+          {
+            "format": "json",
+            "limit": 24,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+            "query": "get_medication_history cover authorization relevant limits existing tests patterns cover Which existing medication history"
+          },
+          {
+            "depth": 2,
+            "direction": "both",
+            "format": "json",
+            "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.health.services.healthService.getLimits",
+            "include_tests": true,
+            "limit": 24,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+          },
+          {
+            "depth": 2,
+            "direction": "both",
+            "format": "json",
+            "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.billing.services.planService.getPlanLimits",
+            "include_tests": true,
+            "limit": 24,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+          },
+          {
+            "depth": 2,
+            "direction": "both",
+            "format": "json",
+            "function_name": "__route__GET__/history",
+            "include_tests": true,
+            "limit": 24,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+          },
+          {
+            "depth": 2,
+            "direction": "both",
+            "format": "json",
+            "function_name": "__route__GET__/challenge/history",
+            "include_tests": true,
+            "limit": 24,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+          },
+          {
+            "format": "json",
+            "limit": 24,
+            "max_output_tokens": 20000,
+            "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+            "qn_pattern": "^(?:tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.health\\.services\\.healthService\\.getLimits|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.billing\\.services\\.planService\\.getPlanLimits|__route__GET__/history|__route__GET__/challenge/history|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.health\\.services\\.healthService\\.checkThresholdsAndAlert|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.health\\.services\\.healthService\\.collectHealthMetrics|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.billing\\.services\\.planService\\.extractPlanLimits|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.billing\\.services\\.planService\\.sanitizeNonNegativeNumber|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.billing\\.services\\.planService\\.toPlainObject|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.notifications\\.routes\\.index|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.routes\\.index|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.challenge\\.routes\\.index|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.ai\\.routes\\.index|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.challenge\\.tests\\.challengeController\\.test)$",
+            "semantic_limit": 0
+          }
+        ],
+        "raw_nodes_considered": 24,
+        "raw_nodes_observed": 24,
+        "raw_nodes_without_source": 10,
+        "trace_depth": 2,
+        "trace_include_tests": true,
+        "trace_path_calls": 4,
+        "trace_path_errors": [],
+        "trace_path_successes": 4,
+        "trace_qualified_names": 10,
+        "trace_resolved_qualified_names": 14,
+        "trace_seed_count": 4,
+        "trace_seed_qns": [
+          "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.health.services.healthService.getLimits",
+          "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.billing.services.planService.getPlanLimits",
+          "__route__GET__/history",
+          "__route__GET__/challenge/history"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 80,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+          "query": "get_medication_history existing services Which existing be reused Which existing services data-access shortcut medication history"
+        },
+        "duration_ms": 30,
+        "is_error": false,
+        "tool": "search_graph"
+      },
+      {
+        "arguments": {
+          "depth": 2,
+          "direction": "both",
+          "format": "json",
+          "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory",
+          "include_tests": true,
+          "limit": 80,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "trace_path"
+      },
+      {
+        "arguments": {
+          "depth": 2,
+          "direction": "both",
+          "format": "json",
+          "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory",
+          "include_tests": true,
+          "limit": 80,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+        },
+        "duration_ms": 13,
+        "is_error": false,
+        "tool": "trace_path"
+      },
+      {
+        "arguments": {
+          "depth": 2,
+          "direction": "both",
+          "format": "json",
+          "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.challenge.services.challengeService.getChallengeHistory",
+          "include_tests": true,
+          "limit": 80,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+        },
+        "duration_ms": 13,
+        "is_error": false,
+        "tool": "trace_path"
+      },
+      {
+        "arguments": {
+          "depth": 2,
+          "direction": "both",
+          "format": "json",
+          "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.ai.services.promptService.getPromptHistory",
+          "include_tests": true,
+          "limit": 80,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+        },
+        "duration_ms": 13,
+        "is_error": false,
+        "tool": "trace_path"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 80,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+          "qn_pattern": "^(?:tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.services\\.medicationUsageService\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageService\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.challenge\\.services\\.challengeService\\.getChallengeHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.ai\\.services\\.promptService\\.getPromptHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.services\\.medicationUsageService\\.sanitizeObject|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.safeMongoQuery\\.safeFind|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageService\\.sanitizeObject|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.safeMongoQuery\\.buildSafeMongoFilter|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medication\\.services\\.medicationInsightService\\.generateMedicationInsights|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.controllers\\.medicationReportController\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.controllers\\.medicationReportController\\.exportUsage|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.summary\\.services\\.dailyMemoryService\\.buildInsight|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.challenge\\.controllers\\.challengeController\\.history|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.ai\\.controllers\\.aiController\\.getHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.ai\\.tests\\.controllers\\.aiController\\.test)$",
+          "semantic_limit": 0
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "search_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 56,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+          "query": "get_medication_history cover authorization relevant limits existing tests patterns cover Which existing medication history"
+        },
+        "duration_ms": 26,
+        "is_error": false,
+        "tool": "search_graph"
+      },
+      {
+        "arguments": {
+          "depth": 2,
+          "direction": "both",
+          "format": "json",
+          "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medication.tests.services.medicationInsightService.test.get",
+          "include_tests": true,
+          "limit": 56,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "trace_path"
+      },
+      {
+        "arguments": {
+          "depth": 2,
+          "direction": "both",
+          "format": "json",
+          "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationUsage.controllers.medicationUsageController.getUsageHistory",
+          "include_tests": true,
+          "limit": 56,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+        },
+        "duration_ms": 13,
+        "is_error": false,
+        "tool": "trace_path"
+      },
+      {
+        "arguments": {
+          "depth": 2,
+          "direction": "both",
+          "format": "json",
+          "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory",
+          "include_tests": true,
+          "limit": 56,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+        },
+        "duration_ms": 13,
+        "is_error": false,
+        "tool": "trace_path"
+      },
+      {
+        "arguments": {
+          "depth": 2,
+          "direction": "both",
+          "format": "json",
+          "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory",
+          "include_tests": true,
+          "limit": 56,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+        },
+        "duration_ms": 13,
+        "is_error": false,
+        "tool": "trace_path"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 56,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+          "qn_pattern": "^(?:tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medication\\.tests\\.services\\.medicationInsightService\\.test\\.get|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.controllers\\.medicationUsageController\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.services\\.medicationUsageService\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageService\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.middlewares\\.responseHandler\\.successResponse|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageHistoryService\\.listMedicationUsages|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.controllers\\.medicationUsageController\\.validateMedicationId|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.controllers\\.medicationUsageController\\.handleDomainError|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.controllers\\.medicationUsageController\\.medicationNotFound|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.safeMongoQuery\\.safeFind|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.safeMongoQuery\\.safeExists|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.safeMongoQuery\\.safeCountDocuments|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.messageUtils\\.getMessage|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.middlewares\\.responseHandler\\.errorResponse|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageHistoryService\\.asObjectId|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageHistoryService\\.positiveInteger|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageHistoryService\\.medicationOwnerFilter|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageHistoryService\\.buildUsageFilter|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.logger\\.error|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.tests\\.medicationUsageController\\.test|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.services\\.medicationUsageService\\.sanitizeObject|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageService\\.sanitizeObject|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.safeMongoQuery\\.buildSafeMongoFilter|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medication\\.services\\.medicationInsightService\\.generateMedicationInsights|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.controllers\\.medicationReportController\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.controllers\\.medicationReportController\\.exportUsage|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.summary\\.services\\.dailyMemoryService\\.buildInsight)$",
+          "semantic_limit": 0
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "search_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 80,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+          "query": "get_medication_history existing services Which existing be reused Which existing services data-access shortcut medication history"
+        },
+        "duration_ms": 19,
+        "is_error": false,
+        "tool": "search_graph"
+      },
+      {
+        "arguments": {
+          "depth": 2,
+          "direction": "both",
+          "format": "json",
+          "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationReport.services.medicationUsageService.getUsageHistory",
+          "include_tests": true,
+          "limit": 80,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "trace_path"
+      },
+      {
+        "arguments": {
+          "depth": 2,
+          "direction": "both",
+          "format": "json",
+          "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.medicationUsage.services.medicationUsageService.getUsageHistory",
+          "include_tests": true,
+          "limit": 80,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+        },
+        "duration_ms": 13,
+        "is_error": false,
+        "tool": "trace_path"
+      },
+      {
+        "arguments": {
+          "depth": 2,
+          "direction": "both",
+          "format": "json",
+          "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.challenge.services.challengeService.getChallengeHistory",
+          "include_tests": true,
+          "limit": 80,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+        },
+        "duration_ms": 13,
+        "is_error": false,
+        "tool": "trace_path"
+      },
+      {
+        "arguments": {
+          "depth": 2,
+          "direction": "both",
+          "format": "json",
+          "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.ai.services.promptService.getPromptHistory",
+          "include_tests": true,
+          "limit": 80,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+        },
+        "duration_ms": 13,
+        "is_error": false,
+        "tool": "trace_path"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 80,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+          "qn_pattern": "^(?:tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.services\\.medicationUsageService\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageService\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.challenge\\.services\\.challengeService\\.getChallengeHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.ai\\.services\\.promptService\\.getPromptHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.services\\.medicationUsageService\\.sanitizeObject|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.safeMongoQuery\\.safeFind|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationUsage\\.services\\.medicationUsageService\\.sanitizeObject|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.shared\\.utils\\.safeMongoQuery\\.buildSafeMongoFilter|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medication\\.services\\.medicationInsightService\\.generateMedicationInsights|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.controllers\\.medicationReportController\\.getUsageHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.controllers\\.medicationReportController\\.exportUsage|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.summary\\.services\\.dailyMemoryService\\.buildInsight|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.challenge\\.controllers\\.challengeController\\.history|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.ai\\.controllers\\.aiController\\.getHistory|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.ai\\.tests\\.controllers\\.aiController\\.test)$",
+          "semantic_limit": 0
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "search_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 24,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+          "query": "get_medication_history cover authorization relevant limits existing tests patterns cover Which existing medication history"
+        },
+        "duration_ms": 23,
+        "is_error": false,
+        "tool": "search_graph"
+      },
+      {
+        "arguments": {
+          "depth": 2,
+          "direction": "both",
+          "format": "json",
+          "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.health.services.healthService.getLimits",
+          "include_tests": true,
+          "limit": 24,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+        },
+        "duration_ms": 13,
+        "is_error": false,
+        "tool": "trace_path"
+      },
+      {
+        "arguments": {
+          "depth": 2,
+          "direction": "both",
+          "format": "json",
+          "function_name": "tmp-tmp.FAaQgGwRSJ-neurotrack.src.modules.billing.services.planService.getPlanLimits",
+          "include_tests": true,
+          "limit": 24,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+        },
+        "duration_ms": 13,
+        "is_error": false,
+        "tool": "trace_path"
+      },
+      {
+        "arguments": {
+          "depth": 2,
+          "direction": "both",
+          "format": "json",
+          "function_name": "__route__GET__/history",
+          "include_tests": true,
+          "limit": 24,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+        },
+        "duration_ms": 13,
+        "is_error": false,
+        "tool": "trace_path"
+      },
+      {
+        "arguments": {
+          "depth": 2,
+          "direction": "both",
+          "format": "json",
+          "function_name": "__route__GET__/challenge/history",
+          "include_tests": true,
+          "limit": 24,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack"
+        },
+        "duration_ms": 13,
+        "is_error": false,
+        "tool": "trace_path"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 24,
+          "max_output_tokens": 20000,
+          "project": "tmp-tmp.FAaQgGwRSJ-neurotrack",
+          "qn_pattern": "^(?:tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.health\\.services\\.healthService\\.getLimits|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.billing\\.services\\.planService\\.getPlanLimits|__route__GET__/history|__route__GET__/challenge/history|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.health\\.services\\.healthService\\.checkThresholdsAndAlert|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.health\\.services\\.healthService\\.collectHealthMetrics|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.billing\\.services\\.planService\\.extractPlanLimits|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.billing\\.services\\.planService\\.sanitizeNonNegativeNumber|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.billing\\.services\\.planService\\.toPlainObject|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.notifications\\.routes\\.index|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.medicationReport\\.routes\\.index|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.challenge\\.routes\\.index|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.ai\\.routes\\.index|tmp\\-tmp\\.FAaQgGwRSJ\\-neurotrack\\.src\\.modules\\.challenge\\.tests\\.challengeController\\.test)$",
+          "semantic_limit": 0
+        },
+        "duration_ms": 12,
+        "is_error": false,
+        "tool": "search_graph"
+      }
+    ]
+  },
+  "schema_version": 1
+}
