@@ -98,11 +98,56 @@ def test_ollama_embedding_rejects_non_positive_request_batch_size() -> None:
     assert getattr(error, "category", None) == "schema_mismatch"
 
 
+def test_ollama_embedding_retries_transient_windows_transport_400(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = 0
+    sleeps: list[float] = []
+
+    class Response:
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            del args
+
+        def read(self) -> bytes:
+            return b'{"embeddings":[[1.0,2.0]]}'
+
+    def flaky(*args: object, **kwargs: object) -> object:
+        nonlocal calls
+        del args, kwargs
+        calls += 1
+        if calls == 1:
+            raise HTTPError(
+                "http://localhost:11434/api/embed",
+                400,
+                "Bad Request",
+                hdrs=None,
+                fp=BytesIO(
+                    b'{"error":"health resp: Get \\"http://127.0.0.1:59055/health\\": connectex"}'
+                ),
+            )
+        return Response()
+
+    monkeypatch.setattr(embedding_module, "urlopen", flaky)
+    monkeypatch.setattr(embedding_module, "sleep", sleeps.append)
+    provider = OllamaEmbeddingProvider(model="embeddinggemma")
+
+    assert provider.embed(("hello",)) == ((1.0, 2.0),)
+    assert calls == 2
+    assert sleeps == [0.25]
+
+
 def test_ollama_embedding_http_error_preserves_bounded_diagnostics(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    calls = 0
+
     def fail(*args: object, **kwargs: object) -> object:
+        nonlocal calls
         del args, kwargs
+        calls += 1
         raise HTTPError(
             "http://localhost:11434/api/embed",
             400,
@@ -134,3 +179,4 @@ def test_ollama_embedding_http_error_preserves_bounded_diagnostics(
         metadata["provider_error"]
         == "input exceeds maximum context length and cannot be truncated further"
     )
+    assert calls == 1
