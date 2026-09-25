@@ -344,7 +344,7 @@ def test_sap_workflow_resolves_frozen_corpus_before_backends() -> None:
 
     assert corpus_step < ollama_step < solr_step
     assert "github_corpus_checkout" in workflow
-    assert 'runner_labels = ["ollama"] if plan["requirements"]["ollama"] else []' in workflow
+    assert 'runner_labels = ["agentsorchnext"] if plan["requirements"]["ollama"] else []' in workflow
     assert "required_labels_json: ${{ needs.preflight.outputs.runner_labels }}" in workflow
     assert workflow.count("benchmark_spec={plan['benchmark_spec']}") == 2
     assert workflow.count("github_corpus_checkout={str(plan['requirements'].get('github_corpus_checkout', False)).lower()}") == 2
