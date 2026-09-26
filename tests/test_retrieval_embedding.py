@@ -209,3 +209,23 @@ def test_solr_embedding_provider_honors_explicit_transport_controls(
     assert provider.model_id == "embeddinggemma"
     assert provider.request_batch_size == 32
     assert provider.timeout_seconds == 120.0
+
+
+def test_ollama_transient_embedding_error_recognizes_windows_tokenizer_connectex() -> None:
+    message = (
+        'Post "http://127.0.0.1:10240/tokenize": '
+        "dial tcp 127.0.0.1:10240: connectex: "
+        "Normalmente é permitida apenas uma utilização de cada endereço "
+        "de soquete (protocolo/endereço de rede/porta)."
+    )
+
+    assert embedding_module._ollama_transient_embedding_error(message) is True
+
+
+def test_ollama_transient_embedding_error_does_not_retry_generic_http_400() -> None:
+    assert (
+        embedding_module._ollama_transient_embedding_error(
+            "invalid embedding request"
+        )
+        is False
+    )

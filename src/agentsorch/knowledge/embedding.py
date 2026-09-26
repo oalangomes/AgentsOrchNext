@@ -292,11 +292,21 @@ def _ollama_transient_embedding_error(message: str | None) -> bool:
 
     if message is None:
         return False
+
     normalized = message.casefold()
+
     if "health resp:" in normalized:
         return True
-    return "do embedding request:" in normalized and (
+
+    if "do embedding request:" in normalized and (
         "eof" in normalized or "connect" in normalized
+    ):
+        return True
+
+    return (
+        "dial tcp 127.0.0.1:" in normalized
+        and "connectex:" in normalized
+        and "/tokenize" in normalized
     )
 
 
