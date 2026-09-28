@@ -467,6 +467,46 @@ def _relationship_from_mapping(value: object) -> SearchRelationship:
     )
 
 
+def _retrieval_mode_from_mapping(value: Mapping[str, object]) -> str:
+    """Derive retrieval mode from serialized capability toggles.
+
+    RetrievalConfig.to_mapping() includes a derived mode field while
+    RetrievalConfig.from_mapping() reconstructs mode from dense/hybrid
+    toggles. The adapter validates that derived field without making mode an
+    independent source of truth.
+    """
+    enabled: dict[str, bool] = {}
+    for capability in ("dense", "hybrid"):
+        raw_toggle = value.get(capability)
+        if raw_toggle is None:
+            raw_toggle = {}
+        if not isinstance(raw_toggle, Mapping):
+            raise KnowledgeSearchError(
+                "FetchCore adapter retrieval toggles must be objects",
+                category="schema_mismatch",
+                metadata={
+                    "integration": "fetchcore",
+                    "capability": capability,
+                },
+            )
+        raw_enabled = raw_toggle.get("enabled", False)
+        if not isinstance(raw_enabled, bool):
+            raise KnowledgeSearchError(
+                "FetchCore adapter retrieval toggles must expose boolean enabled values",
+                category="schema_mismatch",
+                metadata={
+                    "integration": "fetchcore",
+                    "capability": capability,
+                },
+            )
+        enabled[capability] = raw_enabled
+
+    if enabled["hybrid"]:
+        return "hybrid"
+    if enabled["dense"]:
+        return "dense"
+    return "lexical"
+
 def _object_mapping(value: object) -> dict[str, object]:
     if not isinstance(value, Mapping):
         raise KnowledgeSearchError(
