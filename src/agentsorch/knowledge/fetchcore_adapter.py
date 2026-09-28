@@ -120,6 +120,9 @@ class InstalledFetchCoreRuntime:
         retrieval_config_class = self._required_attribute(
             retrieval_module, "RetrievalConfig"
         )
+        retrieval_error_class = self._required_attribute(
+            retrieval_module, "RetrievalConfigurationError"
+        )
         search_error_class = self._required_attribute(search_module, "KnowledgeSearchError")
 
         raw_signals = intent.get("signals", [])
@@ -159,9 +162,39 @@ class InstalledFetchCoreRuntime:
                     "FetchCore adapter retrieval scope must be an object",
                     category="schema_mismatch",
                 )
-            fetchcore_retrieval = retrieval_config_class.from_mapping(
-                {str(key): value for key, value in raw_retrieval.items()}
-            )
+            retrieval_mapping = {
+                str(key): value for key, value in raw_retrieval.items()
+            }
+            serialized_mode = retrieval_mapping.pop("mode", None)
+            effective_mode = _retrieval_mode_from_mapping(retrieval_mapping)
+            if (
+                serialized_mode is not None
+                and str(serialized_mode) != effective_mode
+            ):
+                raise KnowledgeSearchError(
+                    "FetchCore adapter retrieval mode does not match capability toggles",
+                    category="schema_mismatch",
+                    metadata={
+                        "integration": "fetchcore",
+                        "serialized_mode": str(serialized_mode),
+                        "effective_mode": effective_mode,
+                    },
+                )
+            try:
+                fetchcore_retrieval = retrieval_config_class.from_mapping(
+                    retrieval_mapping
+                )
+            except Exception as exc:
+                if isinstance(exc, retrieval_error_class):
+                    raise KnowledgeSearchError(
+                        str(exc),
+                        category=str(getattr(exc, "category", "schema_mismatch")),
+                        metadata={
+                            "integration": "fetchcore",
+                            **_object_mapping(getattr(exc, "metadata", {})),
+                        },
+                    ) from exc
+                raise
 
         raw_settings = scope.get("settings", {})
         if not isinstance(raw_settings, Mapping):
