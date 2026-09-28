@@ -18,6 +18,7 @@ from agentsorch.contracts import Demand
 from agentsorch.knowledge.fetchcore_adapter import (
     FetchCoreBackendAdapter,
     InstalledFetchCoreRuntime,
+    _retrieval_mode_from_mapping,
 )
 from agentsorch.knowledge.search import (
     KnowledgeSearchError,
@@ -296,3 +297,19 @@ def test_existing_provider_normalizes_fetchcore_adapter_results(
         "identifier_symbol",
     )
     assert result.candidates[0].relationships[0].provider == "search"
+
+
+def test_fetchcore_retrieval_mode_mapping_is_derived() -> None:
+    mapping = {
+        "dense": {"enabled": True, "embedding": {"provider": "ollama", "model": "embeddinggemma"}},
+        "hybrid": {"enabled": True, "strategy": "rrf"},
+        "reranking": {"enabled": False},
+        "ltr": {"enabled": False},
+    }
+
+    assert _retrieval_mode_from_mapping(mapping) == "hybrid"
+
+
+def test_fetchcore_retrieval_mode_mapping_rejects_invalid_toggle_shapes() -> None:
+    with pytest.raises(KnowledgeSearchError, match="retrieval toggles"):
+        _retrieval_mode_from_mapping({"dense": True})
