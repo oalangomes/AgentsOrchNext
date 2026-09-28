@@ -644,3 +644,9 @@ def _ensure_builtin_backends() -> None:
         from agentsorch.knowledge.backends.qdrant_vector import QdrantVectorBackend
 
         register_knowledge_search_backend(QdrantVectorBackend())
+
+    from agentsorch.knowledge.fetchcore_adapter import builtin_fetchcore_backends
+
+    for backend in builtin_fetchcore_backends():
+        if backend.backend_id not in _SEARCH_BACKENDS:
+            register_knowledge_search_backend(backend)
