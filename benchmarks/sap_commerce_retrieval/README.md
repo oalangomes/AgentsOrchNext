@@ -97,3 +97,39 @@ This package does **not** yet register a governed #184 driver or freeze the
 development/holdout corpus checksums. Those steps follow after #284 is green and
 the development scenario/GT set from #287 is reviewed. No placeholder checksum
 or post-hoc holdout value is invented here.
+
+## Operational investigation status — closed 2026-09-28
+
+The provider/runtime investigation triggered by the governed development smoke is
+closed. The benchmark itself has **not** produced a paired G0/G1 scientific result.
+
+Final classification:
+
+```text
+BLOCKED_BY_PROVIDER_RUNTIME
+```
+
+What was established:
+
+- Ollama Windows reproduced the original sustained `/tokenize -> connectex`
+  failure outside the downstream retrieval path;
+- Ollama Linux in WSL CPU passed the complete stress protocol with zero retries;
+- the WSL RX 7800 XT ROCm/ROCDXG path failed under large inputs with an independent
+  `GpuMemory: Failed to evict allocation before destroy` condition;
+- Solr/RRF/Resolver/ContextView and the SAP KnowledgePack treatment were not reached
+  at a boundary that supports attributing the blocker to them;
+- G0/G1 retrieval, comparability and the ADR-0034 product-value decision remain
+  unobserved.
+
+Do not interpret this closure as `PROMISING`, `NEUTRAL` or `REGRESSION` for
+`sap.commerce@8`. The scientific question remains open.
+
+The detailed versioned closure record, environment matrix, frozen controls and
+future resumption requirements are in:
+
+- [SAP Commerce retrieval provider/runtime investigation closure](../../docs/validation/sap-commerce-retrieval-provider-runtime-investigation/README.md)
+
+Heavy retrieval-engine evolution in AgentsOrch is frozen pending the planned
+retrieval-product separation. This benchmark/harness is preserved for later
+resumption/acceptance; no provider-specific workaround should be introduced here
+merely to force a green run.
