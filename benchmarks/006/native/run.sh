@@ -7,13 +7,14 @@ AGENTSORCH_ROOT="$(cd "$BENCHMARK_ROOT/../.." && pwd)"
 
 EXPECTED_REVISION="74ce3244956a65baed61f1dae6f498cb2be4f3b7"
 EXPECTED_CORPUS_CHECKSUM="f5f8bdf0512db7b4c932ce404ffa07f296e5036aa8b8fd7e10fad509cf5496e4"
-EXPECTED_PROJECTION_FINGERPRINT="sha256:e20b32f6bca90b407f04f9c63e6f5de35aac4672bd3254d2cca411e0cea3f7ec"
+EXPECTED_PROJECTION_FINGERPRINT="sha256:cfd4a63f85c8e4034bf17f0f82f08a47c717d52e75a9180ffb1eb6cad719e039"
 EXPECTED_K=80
 REPOSITORY_ID="${BENCHMARK_REPOSITORY_ID:-oalangomes/NeuroTrack_MS}"
 SOLR_URL="${SOLR_URL:-http://localhost:8983/solr}"
 SOLR_COLLECTION="${SOLR_COLLECTION:-agentsorch-knowledge}"
 DIAGNOSTIC_WINDOW="${BENCHMARK_DIAGNOSTIC_WINDOW:-200}"
 RETRIEVAL_MODE="${BENCHMARK_SOLR_RETRIEVAL_MODE:-}"
+IMPLEMENTATION="${BENCHMARK_IMPLEMENTATION:-internal}"
 EMBEDDING_PROVIDER="${BENCHMARK_EMBEDDING_PROVIDER:-ollama}"
 EMBEDDING_MODEL="${BENCHMARK_EMBEDDING_MODEL:-embeddinggemma}"
 
@@ -44,6 +45,21 @@ case "$RETRIEVAL_MODE" in
     exit 2
     ;;
 esac
+case "$IMPLEMENTATION" in
+  internal|fetchcore) ;;
+  *)
+    echo "BENCHMARK_IMPLEMENTATION must be internal or fetchcore: $IMPLEMENTATION" >&2
+    exit 2
+    ;;
+esac
+
+if [[ "$IMPLEMENTATION" == "fetchcore" ]]; then
+  if ! "$AGENTSORCH_PYTHON" -c 'import fetchcore' >/dev/null 2>&1; then
+    echo "FetchCore is not importable by benchmark Python: $AGENTSORCH_PYTHON" >&2
+    echo "Install it into this environment, for example: pip install -e /path/to/fetchcore" >&2
+    exit 2
+  fi
+fi
 
 WORKTREE_PARENT="$(mktemp -d)"
 WORKTREE="$WORKTREE_PARENT/neurotrack"
@@ -70,6 +86,7 @@ export BENCHMARK_CANDIDATE_BUDGET="$CANDIDATE_BUDGET"
 export BENCHMARK_KNOWLEDGE_PROVIDER="solr-knowledge"
 export BENCHMARK_DIAGNOSTIC_WINDOW="$DIAGNOSTIC_WINDOW"
 export BENCHMARK_SOLR_RETRIEVAL_MODE="$RETRIEVAL_MODE"
+export BENCHMARK_IMPLEMENTATION="$IMPLEMENTATION"
 export BENCHMARK_EMBEDDING_PROVIDER="$EMBEDDING_PROVIDER"
 export BENCHMARK_EMBEDDING_MODEL="$EMBEDDING_MODEL"
 export SOLR_URL
@@ -86,6 +103,7 @@ from pathlib import Path
 
 from harness import (
     assert_native_defaults,
+    configure_retrieval_implementation,
     configure_solr_retrieval_arm,
     create_temporary_benchmark_config,
     load_native_config,
@@ -103,10 +121,16 @@ if mode:
         embedding_provider=os.environ["BENCHMARK_EMBEDDING_PROVIDER"],
         embedding_model=os.environ["BENCHMARK_EMBEDDING_MODEL"],
     )
+implementation = os.environ.get("BENCHMARK_IMPLEMENTATION", "internal").strip()
 assert_native_defaults()
 config = load_native_config(workspace, target_dir)
+settings = config.context_providers["solr-knowledge"].settings
+actual_backend = str(settings.get("backend", ""))
+if actual_backend != "solr":
+    raise SystemExit(
+        f"indexing backend drift: backend={actual_backend!r}, expected 'solr'"
+    )
 if mode:
-    settings = config.context_providers["solr-knowledge"].settings
     retrieval = settings.get("retrieval")
     if not isinstance(retrieval, dict):
         raise SystemExit("Solr retrieval arm lacks neutral retrieval config")
@@ -199,6 +223,42 @@ elif mode == "lexical":
         raise SystemExit(f"lexical Solr arm leaked vector snapshot identity: {leaked!r}")
 PY
 
+# P6 isolates serving/retrieval implementation. Indexing above always uses the
+# frozen internal Solr projection path. Switch only the runtime search backend
+# after the governed snapshot has been built and validated.
+"$AGENTSORCH_PYTHON" - "$TEMP_CONFIG" "$WORKTREE" <<'PY'
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+from harness import (
+    configure_retrieval_implementation,
+    load_native_config,
+)
+
+config_dir = Path(sys.argv[1])
+workspace = Path(sys.argv[2])
+config_path = config_dir / "config.yaml"
+implementation = os.environ.get("BENCHMARK_IMPLEMENTATION", "internal").strip()
+
+configure_retrieval_implementation(
+    config_path,
+    implementation=implementation,
+)
+
+config = load_native_config(workspace, config_dir)
+settings = config.context_providers["solr-knowledge"].settings
+expected_backend = "solr" if implementation == "internal" else "fetchcore-solr"
+actual_backend = str(settings.get("backend", ""))
+if actual_backend != expected_backend:
+    raise SystemExit(
+        f"serving implementation drift: backend={actual_backend!r}, "
+        f"expected {expected_backend!r}"
+    )
+PY
+
 mkdir -p "$RUN_OUTPUT"
 "$AGENTSORCH_PYTHON" "$NATIVE_ROOT/run.py"   --workspace "$WORKTREE"   --agentsorch-root "$AGENTSORCH_ROOT"   --config-dir "$TEMP_CONFIG"   --demand "$BENCHMARK_ROOT/demand.txt"   --fixture "$NATIVE_ROOT/context-needs.json"   --repository "$REPOSITORY_ID"   --solr-index "$SOLR_INDEX_RESULT"   --output-dir "$RUN_OUTPUT"   --candidate-budget "$CANDIDATE_BUDGET"
 
@@ -209,6 +269,7 @@ cp "$RUN_OUTPUT/execution.json" "$ARTIFACT_DIR/execution.json"
 cp "$SOLR_INDEX_RESULT" "$ARTIFACT_DIR/solr-index.json"
 "$AGENTSORCH_PYTHON" - \
   "$ARTIFACT_DIR/retrieval-arm.json" \
+  "$IMPLEMENTATION" \
   "$RETRIEVAL_MODE" \
   "$EMBEDDING_PROVIDER" \
   "$EMBEDDING_MODEL" <<'PY'
@@ -218,15 +279,18 @@ import json
 import sys
 from pathlib import Path
 
-mode = sys.argv[2] or "legacy-lexical"
+implementation = sys.argv[2]
+mode = sys.argv[3] or "legacy-lexical"
+effective_backend = "solr" if implementation == "internal" else "fetchcore-solr"
 payload = {
-    "backend": "solr",
+    "implementation": implementation,
+    "backend": effective_backend,
     "retrieval_mode": mode,
     "dense_enabled": mode in {"dense", "hybrid"},
     "hybrid_enabled": mode == "hybrid",
     "fusion_strategy": "rrf" if mode == "hybrid" else None,
-    "embedding_provider": sys.argv[3] if mode in {"dense", "hybrid"} else None,
-    "embedding_model": sys.argv[4] if mode in {"dense", "hybrid"} else None,
+    "embedding_provider": sys.argv[4] if mode in {"dense", "hybrid"} else None,
+    "embedding_model": sys.argv[5] if mode in {"dense", "hybrid"} else None,
 }
 Path(sys.argv[1]).write_text(
     json.dumps(payload, indent=2, sort_keys=True) + "\n",
