@@ -345,3 +345,30 @@ The dense and hybrid initial ranks exactly reproduce the Solr #112 measurement.
 This is evidence that the backend-neutral retrieval policy and RRF semantics are
 portable across the two backends for this frozen experiment. It is not evidence
 that either backend or retrieval mode is universally superior.
+
+
+## FetchCore serving equivalence
+
+The native runner can select the retrieval implementation without changing the
+frozen Benchmark 006 controls:
+
+```bash
+BENCHMARK_IMPLEMENTATION=internal \
+BENCHMARK_SOLR_RETRIEVAL_MODE=hybrid \
+bash benchmarks/006/native/run.sh /path/to/NeuroTrack_MS .venv/bin/python 80
+
+BENCHMARK_IMPLEMENTATION=fetchcore \
+BENCHMARK_SOLR_RETRIEVAL_MODE=hybrid \
+bash benchmarks/006/native/run.sh /path/to/NeuroTrack_MS .venv/bin/python 80
+```
+
+`BENCHMARK_IMPLEMENTATION` defaults to `internal` and accepts only
+`internal|fetchcore`.
+
+The FetchCore arm requires the `fetchcore` package to be importable by the
+selected benchmark Python. The first equivalence slice deliberately reuses the
+same AgentsOrch-created Solr index in both arms so the controlled variable is
+serving/retrieval implementation, not indexing.
+
+The emitted `retrieval-arm.json` records both `implementation` and the
+effective backend id.

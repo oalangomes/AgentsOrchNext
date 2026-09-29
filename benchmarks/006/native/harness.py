@@ -54,7 +54,7 @@ from agentsorch.models import UserRequest
 EXPECTED_CORPUS_REVISION = "74ce3244956a65baed61f1dae6f498cb2be4f3b7"
 EXPECTED_CORPUS_CHECKSUM = "f5f8bdf0512db7b4c932ce404ffa07f296e5036aa8b8fd7e10fad509cf5496e4"
 EXPECTED_PROJECTION_FINGERPRINT = (
-    "sha256:e20b32f6bca90b407f04f9c63e6f5de35aac4672bd3254d2cca411e0cea3f7ec"
+    "sha256:cfd4a63f85c8e4034bf17f0f82f08a47c717d52e75a9180ffb1eb6cad719e039"
 )
 EXPECTED_PROVIDER_IDS = ("solr-knowledge", "repository-knowledge", "github-issues")
 EXPECTED_MAX_CANDIDATES_PER_PROVIDER = 80
@@ -301,6 +301,37 @@ def configure_solr_retrieval_arm(
         encoding="utf-8",
     )
     return config_path
+
+
+
+def configure_retrieval_implementation(
+    config_path: Path,
+    *,
+    implementation: str,
+) -> None:
+    """Select internal or FetchCore serving without changing other benchmark controls."""
+    if implementation not in {"internal", "fetchcore"}:
+        raise ValueError(
+            "BENCHMARK_IMPLEMENTATION must be 'internal' or 'fetchcore'"
+        )
+    payload = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError("benchmark config must be a YAML mapping")
+    providers = payload.get("context_providers")
+    if not isinstance(providers, dict):
+        raise ValueError("benchmark config lacks context_providers")
+    solr = providers.get("solr-knowledge")
+    if not isinstance(solr, dict):
+        raise ValueError("benchmark config lacks solr-knowledge provider")
+    settings = solr.get("settings")
+    if not isinstance(settings, dict):
+        raise ValueError("benchmark config lacks solr settings")
+    expected_backend = "solr" if implementation == "internal" else "fetchcore-solr"
+    settings["backend"] = expected_backend
+    config_path.write_text(
+        yaml.safe_dump(payload, sort_keys=False, allow_unicode=True),
+        encoding="utf-8",
+    )
 
 
 def load_native_config(workspace: Path, config_dir: Path) -> AgentsOrchConfig:
