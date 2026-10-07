@@ -205,6 +205,8 @@ def _lifecycle_prompt(
             "Use only the capability grants and effective permissions in this envelope.",
             "Do not invoke ungranted tools or claim approval, gates, outcomes,",
             "transitions, or state changes. Return only the required structured result.",
+            "Required result JSON Schema:",
+            json.dumps(_LIFECYCLE_RESULT_SCHEMA, sort_keys=True, separators=(",", ":")),
             "ExecutionContextEnvelope:",
             json.dumps(envelope.to_mapping(), sort_keys=True, separators=(",", ":")),
         )
