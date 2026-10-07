@@ -653,7 +653,7 @@ class OpenCodeCliAdapter:
 def _normalize_opencode_version(value: str) -> str:
     """Extract a conservative semver identity from OpenCode version output."""
 
-    match = re.search(r"(?<!\\d)(\\d+\\.\\d+\\.\\d+)(?!\\d)", value)
+    match = re.search(r"(?<!\d)(\d+\.\d+\.\d+)(?!\d)", value)
     return match.group(1) if match else ""
 
 
