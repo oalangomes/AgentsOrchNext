@@ -109,10 +109,9 @@ Lifecycle / Context / Governance
           |     +-- GitHub Issues
           |     +-- future organizational sources
           |
-          +-- Knowledge Search Backends
-                +-- LocalSemantic
-                +-- Apache Solr
-                +-- future projections/providers
+          +-- Retrieval capability
+                +-- FetchCore consumer adapter
+                +-- FetchCore-owned search/vector/graph backends
 ```
 
 No lifecycle should depend semantically on one coder, model, provider or search
@@ -134,35 +133,44 @@ The lifecycle-first core owns concepts such as:
 
 Executors and providers implement capabilities. They do not own those semantics.
 
-## Repository Knowledge
+## Repository Knowledge and retrieval
 
-Repository knowledge is also separated from its storage/search projection:
+Repository Knowledge acquisition/indexing and generic retrieval implementation
+have been extracted to **FetchCore**. AgentsOrch is a consumer of that
+capability; it does not own search-engine behavior as lifecycle semantics.
+
+The product boundary is:
 
 ```text
-Repository source
-      -> materialization
-      -> RepositoryIndexer
-      -> KnowledgeDocument[]
-      -> KnowledgeEvidence
-      -> canonical repository knowledge
-                |
-                +-- Local/Search projection
-                +-- Solr projection
-                +-- future graph/other projections
+AgentsOrch ContextNeed / ContextQueryPlan
+        -> retrieval consumer contract
+        -> FetchCore adapter
+        -> FetchCore retrieval
+        -> result mapping
+        -> AgentsOrch EvidenceCandidate[]
+        -> ContextResolver
+        -> RequirementSatisfaction
+        -> ContextProjector
+        -> ContextView
 ```
 
-`KnowledgeDocument` and typed `KnowledgeEvidence` remain backend-neutral canonical
-knowledge. Apache Solr is an optional, rebuildable projection; it is not the
-source of truth and its score is not lifecycle authority.
+FetchCore owns generic repository acquisition/indexing, retrieval-native
+contracts, lexical/dense/hybrid/fusion/reranking implementation, KnowledgePacks
+and concrete search/vector/graph backends. AgentsOrch owns the governed meaning
+of the work: ContextNeed semantics, provider/capability eligibility, authority,
+currentness, grounding, satisfaction, projection and lifecycle use of the
+resulting ContextView.
 
-The current repository-knowledge foundation includes structural extraction across
-the supported Python, JavaScript/TypeScript, Java, Groovy, Dart, shell, HTML and
-repository-documentation baseline, safe incremental/removal behavior,
-multi-repository orchestration, provenance-rich typed evidence and opt-in PDF/XLSX
-document ingestion.
+The frozen Benchmark 006 Solr serving-equivalence gate recorded PASS for the
+measured FetchCore boundary. Post-equivalence retirement of duplicated internal
+retrieval implementations is tracked by #329. Historical benchmark paths remain
+evidence/reproducibility assets; they are not the destination for new retrieval
+features.
 
-See [`docs/repository-indexing.md`](docs/repository-indexing.md) and
-[`docs/solr-knowledge-search.md`](docs/solr-knowledge-search.md).
+See
+[`docs/architecture/standalone-retrieval-extraction-boundary.md`](docs/architecture/standalone-retrieval-extraction-boundary.md)
+and
+[`docs/architecture/fetchcore-consumer-adapter.md`](docs/architecture/fetchcore-consumer-adapter.md).
 
 ## Current shipped boundary
 
@@ -236,8 +244,10 @@ The target proof is:
 > rediscovery and improve delivery quality enough to justify the additional
 > lifecycle cost and governance?
 
-The product gate compares direct coder execution with governed lifecycle runs
-using different retrieval backends and measures separately:
+The product gate compares direct coder execution with a governed lifecycle run
+using one frozen external retrieval capability/configuration. Retrieval-backend
+comparisons belong to FetchCore/retrieval-specific evaluation. The Product Gate
+measures separately:
 
 - retrieval/context quality;
 - Technical Discovery and handoff quality;
@@ -256,13 +266,13 @@ architecture.
 The near-term path is intentionally narrower than the long-term platform vision:
 
 ```text
-Repository Knowledge foundation
-      -> structural/explainable retrieval projection
-      -> retrieval gate
-      -> Technical Discovery + scoped Implementation Design
-      -> governed mutable Implementation
-      -> QA
-      -> product-level benchmark / decision gate
+post-FetchCore context foundation (#315)
+      + real governed OpenCode executor (#33)
+      -> executor certification/freeze (#302)
+      -> Direct vs Governed Product Gate (#12)
+
+parallel:
+FetchCore migration cleanup (#329)
 ```
 
 Graph providers, Redis, MCP, external documentation providers, enterprise source
