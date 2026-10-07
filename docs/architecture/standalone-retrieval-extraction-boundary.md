@@ -1,8 +1,11 @@
 # Standalone Retrieval Extraction Boundary
 
-Status: **ACTIVE EXTRACTION BASELINE**
+Status: **EXTRACTED — EQUIVALENCE ACCEPTED; INTERNAL RETIREMENT TRACKED BY #329**
 
-Tracking: #322
+Tracking: #322  
+Consumer adapter: #324  
+Equivalence gate: #326  
+Post-equivalence cleanup: #329
 
 ## Frozen source
 
@@ -248,6 +251,30 @@ Minimum checks:
 - Benchmark 006 relevant GT recovery remains reproducible;
 - no new false grounding is introduced by the AgentsOrch compatibility adapter;
 - SAP pack activation remains explicit and deterministic.
+
+## Post-equivalence decision — 2026-10-06
+
+The bounded FetchCore Solr serving-equivalence gate from #326 / PR #328 is
+accepted as sufficient evidence to proceed with the architectural migration.
+
+Under the frozen Benchmark 006 controls, internal Solr and FetchCore Solr both
+recovered 3/3 Ground Truth initially and finally, produced zero false coverage,
+and preserved the measured Ground Truth ranks. The recorded treatment provenance
+also confirms that the FetchCore execution crossed the adapter/backend boundary.
+
+This is a **bounded product-migration decision**, not a claim that every future
+backend, corpus or indexing path is byte-for-byte identical.
+
+Consequences:
+
+- do not add another equivalence round merely to re-prove the same P6 claim;
+- FetchCore is the destination for new generic retrieval implementation;
+- AgentsOrch remains responsible for governed context intent, result
+  normalization into `EvidenceCandidate`, Resolver semantics,
+  RequirementSatisfaction, Projection and ContextView;
+- duplicated internal retrieval implementations retained for migration/evidence
+  are retired under #329;
+- historical benchmark selectors/artifacts remain readable for reproducibility.
 
 ## New-development freeze
 
