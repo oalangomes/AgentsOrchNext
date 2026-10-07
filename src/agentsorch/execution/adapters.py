@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -77,6 +78,7 @@ class LifecycleAdapterCompatibility:
     project_configuration_isolated: bool
     supported_permission_grants: tuple[LifecycleExecutionPermission, ...] = ()
     enforced_permission_denials: tuple[LifecycleExecutionPermission, ...] = ()
+    adapter_owned_environment_keys: tuple[str, ...] = ()
     structured_output: bool = True
 
     def __post_init__(self) -> None:
@@ -91,6 +93,12 @@ class LifecycleAdapterCompatibility:
         ):
             if len(values) != len(set(values)) or not set(values) <= known:
                 raise ValueError(f"lifecycle adapter {field_name} are invalid")
+        if (
+            len(self.adapter_owned_environment_keys)
+            != len(set(self.adapter_owned_environment_keys))
+            or any(not key.strip() for key in self.adapter_owned_environment_keys)
+        ):
+            raise ValueError("lifecycle adapter environment keys are invalid")
 
 
 def resolve_non_mutable_lifecycle_permissions(
@@ -523,6 +531,24 @@ class OpenCodeCliAdapter:
         project_configuration_isolated=True,
         supported_permission_grants=("workspace_read", "workspace_write"),
         enforced_permission_denials=LIFECYCLE_EXECUTION_PERMISSIONS,
+        adapter_owned_environment_keys=(
+            "HOME",
+            "XDG_CONFIG_HOME",
+            "XDG_DATA_HOME",
+            "XDG_CACHE_HOME",
+            "XDG_STATE_HOME",
+            "OPENCODE_DISABLE_PROJECT_CONFIG",
+            "OPENCODE_DISABLE_CLAUDE_CODE",
+            "OPENCODE_DISABLE_DEFAULT_PLUGINS",
+            "OPENCODE_DISABLE_EXTERNAL_SKILLS",
+            "OPENCODE_DISABLE_LSP_DOWNLOAD",
+            "OPENCODE_DISABLE_MODELS_FETCH",
+            "OPENCODE_DISABLE_AUTOUPDATE",
+            "OPENCODE_AUTO_SHARE",
+            "OPENCODE_ENABLE_EXA",
+            "OPENCODE_ENABLE_PARALLEL",
+            "OPENCODE_PERMISSION",
+        ),
         structured_output=True,
     )
 
