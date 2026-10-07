@@ -2,9 +2,9 @@
 
 Status: **EXTRACTED — EQUIVALENCE ACCEPTED; INTERNAL RETIREMENT TRACKED BY #329**
 
-Tracking: #322  
-Consumer adapter: #324  
-Equivalence gate: #326  
+Tracking: #322
+Consumer adapter: #324
+Equivalence gate: #326
 Post-equivalence cleanup: #329
 
 ## Frozen source
