@@ -4,8 +4,9 @@ Tracking: #324
 
 ## Purpose
 
-AgentsOrch now exposes FetchCore as a parallel retrieval implementation without
-removing the frozen internal retrieval path.
+AgentsOrch consumes FetchCore through a late-bound retrieval adapter. The frozen
+internal retrieval path remains only as migration/benchmark compatibility until
+the post-equivalence retirement tracked by #329.
 
 The adapter boundary is:
 
@@ -70,17 +71,29 @@ The adapter has an explicit capability declaration per extracted backend.
 At execution time, the installed FetchCore backend capability mapping must match
 the adapter declaration exactly. Drift fails closed as `schema_mismatch`.
 
-## Next gate
+## Equivalence result and migration
 
-No default configuration changes in this slice.
+The first bounded serving-equivalence gate is complete.
 
-The next phase runs frozen Benchmark 006 with paired implementations:
+#326 / PR #328 recorded **PASS** for frozen Benchmark 006 Solr serving behavior:
+
+- internal Solr: 3/3 initial GT, 3/3 final GT;
+- FetchCore Solr: 3/3 initial GT, 3/3 final GT;
+- false coverage: 0 in both;
+- measured Ground Truth ranks: identical.
+
+On 2026-10-06 this evidence was accepted as sufficient for product migration.
+No additional equivalence round is required merely to repeat the same claim.
+
+Next migration work is #329:
 
 ```text
-internal Solr/OpenSearch/Qdrant
-vs
-FetchCore Solr/OpenSearch/Qdrant
+AgentsOrch governed acquisition intent
+  -> FetchCore consumer adapter
+  -> FetchCore retrieval
+  -> AgentsOrch EvidenceCandidate
+  -> ContextResolver / RequirementSatisfaction / ContextView
 ```
 
-Only after equivalence passes should duplicated internal retrieval code be
-deprecated or removed.
+New generic retrieval implementation belongs in FetchCore. AgentsOrch retains
+only the consumer boundary and its governed context semantics.
