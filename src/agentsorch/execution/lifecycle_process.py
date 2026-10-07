@@ -15,6 +15,7 @@ from agentsorch.execution.adapters import (
     CoderResult,
     LifecycleProcessAdapter,
     LifecycleProcessOptions,
+    LifecycleAdapterCompatibility,
     ResolvedLifecyclePermissions,
     require_lifecycle_adapter_compatibility,
     resolve_mutable_lifecycle_permissions,
@@ -160,6 +161,7 @@ class ProcessBackedLifecycleExecutor:
                     prompt=prompt,
                     options=options,
                     permissions=permissions,
+                    adapter=self.adapter,
                 )
                 raw_result = self.adapter.run(invocation)
             except Exception as exc:  # noqa: BLE001 - adapter errors become audit-safe results
@@ -217,6 +219,7 @@ def _validate_invocation(
     prompt: str,
     options: LifecycleProcessOptions,
     permissions: ResolvedLifecyclePermissions,
+    adapter: LifecycleProcessAdapter,
 ) -> None:
     """Reject an adapter invocation that expands the resolved process contract."""
 
@@ -228,8 +231,23 @@ def _validate_invocation(
         raise ValueError("lifecycle invocation prompt transport was altered")
     if invocation.timeout_seconds != options.timeout_seconds:
         raise ValueError("lifecycle invocation timeout differs from resolved options")
-    if invocation.environment != options.environment or invocation.inherit_ambient_environment:
+    if invocation.inherit_ambient_environment:
         raise ValueError("lifecycle invocation environment is not explicitly isolated")
+    configured_environment = options.environment
+    if any(
+        key not in invocation.environment or invocation.environment[key] != value
+        for key, value in configured_environment.items()
+    ):
+        raise ValueError("lifecycle invocation changed configured environment")
+    compatibility = getattr(adapter, "lifecycle_compatibility", None)
+    allowed_extra_environment = (
+        set(compatibility.adapter_owned_environment_keys)
+        if isinstance(compatibility, LifecycleAdapterCompatibility)
+        else set()
+    )
+    extra_environment = set(invocation.environment) - set(configured_environment)
+    if not extra_environment <= allowed_extra_environment:
+        raise ValueError("lifecycle invocation added undeclared environment")
     if invocation.cancel_file != options.cancel_file:
         raise ValueError("lifecycle invocation cancellation path differs from resolved options")
     if invocation.effective_permissions != permissions:
