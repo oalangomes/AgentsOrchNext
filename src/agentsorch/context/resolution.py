@@ -26,7 +26,12 @@ from agentsorch.context.ranking import (
     evaluate_candidate,
     evaluation_ordering_key,
 )
-from agentsorch.models import ContextProfileDefinition, EvidenceRequirement, PlanStep
+from agentsorch.models import (
+    ContextProfileDefinition,
+    EvidenceProofExpectation,
+    EvidenceRequirement,
+    PlanStep,
+)
 from agentsorch.context.query.planning import (
     QueryInput,
     QueryPlanningPolicy,
@@ -992,6 +997,7 @@ class ContextNeedSatisfactionRequirements:
     priority: int
     min_alignment_score: float
     required_capabilities: tuple[str, ...] = ()
+    proof_expectation: EvidenceProofExpectation | None = None
 
     def __post_init__(self) -> None:
         if self.minimum_relevant < 0:
@@ -1018,17 +1024,25 @@ class ContextNeedSatisfactionRequirements:
             required_capabilities=_need_string_tuple(
                 data.get("required_capabilities", [])
             ),
+            proof_expectation=(
+                EvidenceProofExpectation.from_mapping(data["proof_expectation"])
+                if "proof_expectation" in data
+                else None
+            ),
         )
 
     def to_mapping(self) -> dict[str, object]:
         """Return a serializable mapping representation."""
-        return {
+        mapping: dict[str, object] = {
             "minimum_relevant": self.minimum_relevant,
             "target": self.target,
             "priority": self.priority,
             "min_alignment_score": self.min_alignment_score,
             "required_capabilities": list(self.required_capabilities),
         }
+        if self.proof_expectation is not None:
+            mapping["proof_expectation"] = self.proof_expectation.to_mapping()
+        return mapping
 
     def evidence_requirement(
         self, *, requirement_id: str, knowledge_type: str, required: bool
@@ -1043,6 +1057,7 @@ class ContextNeedSatisfactionRequirements:
             priority=self.priority,
             capabilities=self.required_capabilities,
             min_alignment_score=self.min_alignment_score,
+            proof_expectation=self.proof_expectation,
         )
 
 
@@ -3109,6 +3124,8 @@ class RequirementSatisfaction:
     reasons: tuple[str, ...] = ()
     rejection_reason: str | None = None
     query_support: QueryIntentSupport | None = None
+    proof_status: Literal["not_evaluated", "proven", "not_proven"] = "not_evaluated"
+    matched_proof_expectation_ids: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         """Canonicalize typed evidence dependencies for deterministic persistence."""
@@ -3132,6 +3149,7 @@ class RequirementSatisfaction:
         data["grounding_sources"] = list(self.grounding_sources)
         data["match_basis"] = list(self.match_basis)
         data["reasons"] = list(self.reasons)
+        data["matched_proof_expectation_ids"] = list(self.matched_proof_expectation_ids)
         if self.query_support is not None:
             data["query_support"] = self.query_support.to_mapping()
         return {
@@ -7792,6 +7810,31 @@ def _count_rejections(
     return counts
 
 
+def _evaluate_governed_proof_expectation(
+    candidate: EvidenceCandidate,
+    expectation: EvidenceProofExpectation,
+) -> tuple[bool, tuple[str, ...]]:
+    """Check governed proof against typed source evidence, never planner matches."""
+
+    # A source identity synthesized from a path or query term is not canonical
+    # source evidence; both proof variants require an explicit source_ref.
+    if not candidate.source_ref:
+        return False, ()
+    if expectation.kind == "governed_reference":
+        matches = candidate.source_identity == expectation.value
+        return matches, (candidate.source_identity,) if matches else ()
+    if expectation.kind == "observed_identifier":
+        matches = any(
+            observation.category == "identifier"
+            and observation.subtype in {"symbol", "lexical_identifier", "content_identifier"}
+            and observation.value == expectation.value
+            and observation.source_ref == candidate.source_identity
+            for observation in candidate.observations
+        )
+        return matches, (candidate.source_identity,) if matches else ()
+    raise ValueError("unsupported governed proof expectation kind")
+
+
 def evaluate_requirement_satisfaction(
     candidate: EvidenceCandidate,
     evaluation: CandidateEvaluation,
@@ -7826,17 +7869,31 @@ def evaluate_requirement_satisfaction(
         requirement,
         corroborating_candidates=corroborating_candidates,
     )
-    alignment_score, alignment_source = _effective_requirement_alignment(
-        candidate,
-        requirement,
-        query_plan=query_plan,
-        retrieved_for_need=retrieved_for_need,
-        causally_associated=causally_associated,
-        governed_grounding_refs=governed_grounding_refs,
-        native_need_evaluation=native_need_evaluation,
+    proof = requirement.proof_expectation
+    proof_matched, proof_witness_refs = (
+        _evaluate_governed_proof_expectation(candidate, proof)
+        if proof is not None
+        else (False, ())
     )
+    if proof is not None:
+        # Proof is owned by the governed Need. QueryPlan, rank, score and
+        # retrieve_for_need cannot influence this decision.
+        alignment_score, alignment_source = (
+            1.0 if proof_matched else 0.0,
+            "governed_need_proof",
+        )
+    else:
+        alignment_score, alignment_source = _effective_requirement_alignment(
+            candidate,
+            requirement,
+            query_plan=query_plan,
+            retrieved_for_need=retrieved_for_need,
+            causally_associated=causally_associated,
+            governed_grounding_refs=governed_grounding_refs,
+            native_need_evaluation=native_need_evaluation,
+        )
     strongest_relationship: tuple[EvidenceRelationship, str, str] | None = None
-    if relationship_corroboration:
+    if relationship_corroboration and proof is None:
         strongest_relationship = max(
             relationship_corroboration,
             key=lambda item: (
@@ -7850,7 +7907,10 @@ def evaluate_requirement_satisfaction(
         alignment_source = f"corroborated_relationship:{strongest_relationship[0].type}"
     query_support = _evaluate_query_intent_support(candidate, query)
     need_relevance_eligible = evaluation.relevance_eligible
-    if native_need_evaluation and query_plan is None:
+    if proof is not None:
+        # Acquisition provenance is deliberately not a proof requirement.
+        pass
+    elif native_need_evaluation and query_plan is None:
         need_relevance_eligible = need_relevance_eligible and bool(causally_associated)
     elif query_plan is not None:
         need_relevance_eligible = need_relevance_eligible and (
@@ -7861,15 +7921,22 @@ def evaluate_requirement_satisfaction(
             or _candidate_has_compatible_relationship(candidate, requirement)
             or _candidate_resolves_plan_reference(candidate, query_plan)
         )
-    grounded, grounding_sources, grounding_reason = _evaluate_need_grounding(
-        candidate,
-        requirement,
-        query_plan=query_plan,
-        causally_associated=causally_associated,
-        governed_grounding_refs=governed_grounding_refs,
-        native_need_evaluation=native_need_evaluation,
-    )
-    if relationship_corroboration:
+    if proof is not None:
+        grounded = proof_matched
+        grounding_sources = proof_witness_refs
+        grounding_reason = (
+            "governed_need_proof" if proof_matched else "governed_need_proof_missing"
+        )
+    else:
+        grounded, grounding_sources, grounding_reason = _evaluate_need_grounding(
+            candidate,
+            requirement,
+            query_plan=query_plan,
+            causally_associated=causally_associated,
+            governed_grounding_refs=governed_grounding_refs,
+            native_need_evaluation=native_need_evaluation,
+        )
+    if relationship_corroboration and proof is None:
         grounded = True
         grounding_sources = tuple(
             sorted({source_ref for _, source_ref, _ in relationship_corroboration})
@@ -7889,6 +7956,9 @@ def evaluate_requirement_satisfaction(
     elif not need_relevance_eligible:
         rejection_reason = "ineligible"
         reasons.append("candidate_not_relevant_to_requirement")
+    elif proof is not None and not proof_matched:
+        rejection_reason = "proof_not_satisfied"
+        reasons.append("governed_proof_expectation_not_met")
     elif not grounded:
         rejection_reason = "insufficient_grounding"
         reasons.append(f"grounding:{grounding_reason}")
@@ -7912,7 +7982,8 @@ def evaluate_requirement_satisfaction(
         rejection_reason = "capability_not_proven"
         reasons.append("required_candidate_capability_not_proven")
     elif (
-        _requires_structural_query_support(candidate, requirement)
+        proof is None
+        and _requires_structural_query_support(candidate, requirement)
         and query_support.applicable
         and not query_support.sufficient
         and grounding_reason
@@ -7991,6 +8062,16 @@ def evaluate_requirement_satisfaction(
         reasons=tuple(reasons),
         rejection_reason=rejection_reason,
         query_support=query_support if query_support.applicable else None,
+        proof_status=(
+            "not_evaluated"
+            if proof is None
+            else "proven"
+            if rejection_reason is None
+            else "not_proven"
+        ),
+        matched_proof_expectation_ids=(
+            (proof.id,) if proof is not None and rejection_reason is None else ()
+        ),
     )
 
 
