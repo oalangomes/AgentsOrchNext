@@ -13,6 +13,37 @@ TrustLevel = Literal["trusted", "reviewed", "untrusted"]
 
 
 @dataclass(frozen=True)
+class EvidenceProofExpectation:
+    """One explicit, Need-owned proof obligation (initial bounded contract)."""
+
+    id: str
+    kind: Literal["governed_reference", "observed_identifier"]
+    value: str
+
+    def __post_init__(self) -> None:
+        if not self.id.strip() or not self.value.strip():
+            raise ValueError("proof expectation id and value must not be empty")
+        if self.kind not in {"governed_reference", "observed_identifier"}:
+            raise ValueError("unsupported governed proof expectation kind")
+
+    @classmethod
+    def from_mapping(cls, data: object) -> EvidenceProofExpectation:
+        if not isinstance(data, dict):
+            raise ValueError("proof expectation must be an object")
+        kind = str(data.get("kind", ""))
+        if kind not in {"governed_reference", "observed_identifier"}:
+            raise ValueError("unsupported governed proof expectation kind")
+        return cls(
+            id=str(data.get("id", "")),
+            kind=cast(Literal["governed_reference", "observed_identifier"], kind),
+            value=str(data.get("value", "")),
+        )
+
+    def to_mapping(self) -> dict[str, str]:
+        return {"id": self.id, "kind": self.kind, "value": self.value}
+
+
+@dataclass(frozen=True)
 class EvidenceRequirement:
     """Information need declared by a profile, independent of provider identity."""
 
@@ -24,6 +55,8 @@ class EvidenceRequirement:
     priority: int = 0
     capabilities: tuple[str, ...] = ()
     min_alignment_score: float = 0.45
+    # Explicit-only. Absent on v2/v3; no historical Satisfaction reinterpretation.
+    proof_expectation: EvidenceProofExpectation | None = None
 
     @classmethod
     def from_mapping(cls, requirement_id: str, data: object) -> EvidenceRequirement:
@@ -45,10 +78,15 @@ class EvidenceRequirement:
             priority=int(str(raw.get("priority", 0))),
             capabilities=_tuple_of_str(raw, "capabilities", required=False),
             min_alignment_score=_bounded_float(raw, "min_alignment_score", 0.45),
+            proof_expectation=(
+                EvidenceProofExpectation.from_mapping(raw["proof_expectation"])
+                if "proof_expectation" in raw
+                else None
+            ),
         )
 
     def to_mapping(self) -> dict[str, object]:
-        return {
+        mapping: dict[str, object] = {
             "knowledge_type": self.knowledge_type,
             "required": self.required,
             "minimum_relevant": self.minimum_relevant,
@@ -57,6 +95,9 @@ class EvidenceRequirement:
             "capabilities": list(self.capabilities),
             "min_alignment_score": self.min_alignment_score,
         }
+        if self.proof_expectation is not None:
+            mapping["proof_expectation"] = self.proof_expectation.to_mapping()
+        return mapping
 
 
 @dataclass(frozen=True)
