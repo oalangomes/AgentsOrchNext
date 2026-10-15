@@ -7829,7 +7829,9 @@ def _evaluate_governed_proof_expectation(
     if expectation.kind == "observed_identifier":
         matches = any(
             observation.category == "identifier"
-            and observation.subtype in {"symbol", "lexical_identifier", "content_identifier"}
+            and observation.subtype in {
+                "symbol", "lexical_identifier", "content_identifier"
+            }
             and observation.value == expectation.value
             and observation.source_ref == candidate.source_identity
             for observation in candidate.observations
@@ -7912,7 +7914,7 @@ def evaluate_requirement_satisfaction(
     need_relevance_eligible = evaluation.relevance_eligible
     if proof is not None:
         # Acquisition provenance is deliberately not a proof requirement.
-        pass
+        need_relevance_eligible = evaluation.relevance_eligible
     elif native_need_evaluation and query_plan is None:
         need_relevance_eligible = need_relevance_eligible and bool(causally_associated)
     elif query_plan is not None:
@@ -8068,12 +8070,10 @@ def evaluate_requirement_satisfaction(
         proof_status=(
             "not_evaluated"
             if proof is None
-            else "proven"
-            if rejection_reason is None
-            else "not_proven"
+            else "proven" if proof_matched else "not_proven"
         ),
         matched_proof_expectation_ids=(
-            (proof.id,) if proof is not None and rejection_reason is None else ()
+            (proof.id,) if proof is not None and proof_matched else ()
         ),
     )
 
