@@ -3150,6 +3150,9 @@ class RequirementSatisfaction:
         data["match_basis"] = list(self.match_basis)
         data["reasons"] = list(self.reasons)
         data["matched_proof_expectation_ids"] = list(self.matched_proof_expectation_ids)
+        if self.proof_status == "not_evaluated":
+            # Preserve the recorded v2/v3 decision mapping exactly.
+            data.pop("proof_status", None)
         if self.query_support is not None:
             data["query_support"] = self.query_support.to_mapping()
         return {
