@@ -71,7 +71,7 @@ def _candidate(*, observed: bool = True, source_ref: str | None = SOURCE) -> Evi
                 category="identifier",
                 subtype="symbol",
                 value=IDENTIFIER,
-                source_ref=SOURCE,
+                source_ref=source_ref or "src/order_service.py",
             ),
         ) if observed else (),
     )
