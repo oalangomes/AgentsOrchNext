@@ -254,7 +254,7 @@ def register_knowledge_search_backend(
 
 def get_knowledge_search_backend(backend_id: str) -> KnowledgeSearchBackend:
     """Return the registered knowledge-search backend for an identifier."""
-    _ensure_builtin_backends()
+    _ensure_builtin_backends(backend_id)
     try:
         return _SEARCH_BACKENDS[backend_id]
     except KeyError as exc:
@@ -627,26 +627,31 @@ def _backend_settings(settings: dict[str, object]) -> dict[str, object]:
     return {**compatibility, **{str(key): value for key, value in nested.items()}}
 
 
-def _ensure_builtin_backends() -> None:
-    if "local-semantic" not in _SEARCH_BACKENDS:
+def _ensure_builtin_backends(backend_id: str) -> None:
+    """Register only the requested builtin backend, preserving explicit legacy ids."""
+    if backend_id in _SEARCH_BACKENDS:
+        return
+
+    if backend_id.startswith("fetchcore-"):
+        from agentsorch.knowledge.fetchcore_adapter import builtin_fetchcore_backends
+
+        for backend in builtin_fetchcore_backends():
+            if backend.backend_id == backend_id:
+                register_knowledge_search_backend(backend)
+                return
+    elif backend_id == "local-semantic":
         from agentsorch.knowledge.backends.local_semantic import LocalSemanticBackend
 
         register_knowledge_search_backend(LocalSemanticBackend())
-    if "solr" not in _SEARCH_BACKENDS:
+    elif backend_id == "solr":
         from agentsorch.knowledge.backends.solr import SolrBackend
 
         register_knowledge_search_backend(SolrBackend())
-    if "opensearch" not in _SEARCH_BACKENDS:
+    elif backend_id == "opensearch":
         from agentsorch.knowledge.backends.opensearch import OpenSearchBackend
 
         register_knowledge_search_backend(OpenSearchBackend())
-    if "qdrant-vector" not in _SEARCH_BACKENDS:
+    elif backend_id == "qdrant-vector":
         from agentsorch.knowledge.backends.qdrant_vector import QdrantVectorBackend
 
         register_knowledge_search_backend(QdrantVectorBackend())
-
-    from agentsorch.knowledge.fetchcore_adapter import builtin_fetchcore_backends
-
-    for backend in builtin_fetchcore_backends():
-        if backend.backend_id not in _SEARCH_BACKENDS:
-            register_knowledge_search_backend(backend)

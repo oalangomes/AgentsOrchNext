@@ -17,9 +17,17 @@ RepositoryIndexer
                         -> KnowledgeSearchProvider
 ```
 
-The default Context Resolution configuration remains `local-semantic`. Select
-the builtin `solr-knowledge` provider explicitly to use Solr. No change to
+The default Context Resolution configuration remains `local-semantic`. The
+builtin `solr-knowledge` provider now selects the late-bound
+`fetchcore-solr` serving backend. FetchCore must be installed and configured
+separately; when unavailable, provider resolution fails closed without falling
+back to the historical in-tree `solr` backend. No change to
 `ContextResolver` is required.
+
+The `agentsorch-solr` CLI below still implements the **legacy in-tree indexing
+and diagnostic path**, retained for frozen benchmarks and migration compatibility.
+It is not the FetchCore indexing interface. New generic indexing and retrieval
+development belongs in FetchCore.
 
 ## Local environment
 
@@ -106,7 +114,7 @@ context_providers:
     adapter: knowledge-search
     enabled: true
     settings:
-      backend: solr
+      backend: fetchcore-solr
       retrieval:
         dense:
           enabled: false

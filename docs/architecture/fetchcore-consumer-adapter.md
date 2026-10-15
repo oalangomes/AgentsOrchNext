@@ -30,7 +30,16 @@ opensearch              / fetchcore-opensearch
 qdrant-vector           / fetchcore-qdrant-vector
 ```
 
-The old ids remain untouched for the equivalence gate.
+The old ids remain available only when explicitly selected for compatibility,
+historical benchmarks and existing indexing/diagnostic callers. The builtin
+`solr-knowledge` provider selects `fetchcore-solr` for new serving requests;
+the local-first default provider has not changed.
+
+Builtin backend registration is now request-scoped: selecting a FetchCore backend
+does not register unrelated legacy backends. FetchCore remains late-bound and
+unavailability fails closed; there is no automatic fallback to the in-tree Solr
+implementation. This is a partial #329 migration: physical backend/indexer and
+CLI retirement is deliberately deferred until dependent paths are migrated.
 
 ## Late binding
 
