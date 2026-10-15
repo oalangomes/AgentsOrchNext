@@ -313,3 +313,74 @@ def test_fetchcore_retrieval_mode_mapping_is_derived() -> None:
 def test_fetchcore_retrieval_mode_mapping_rejects_invalid_toggle_shapes() -> None:
     with pytest.raises(KnowledgeSearchError, match="retrieval toggles"):
         _retrieval_mode_from_mapping({"dense": True})
+
+
+def test_builtin_solr_provider_selects_fetchcore_without_changing_local_default(
+    tmp_path: Path,
+) -> None:
+    """The explicit Solr provider migrates without changing the local bootstrap."""
+    from agentsorch.configuration import load_config
+
+    config = load_config(tmp_path, include_global=False)
+    assert config.context_providers["solr-knowledge"].settings["backend"] == "fetchcore-solr"
+    assert config.context_providers["local-semantic-code"].settings["backend"] == "local-semantic"
+    assert get_knowledge_search_backend("fetchcore-solr").backend_id == "fetchcore-solr"
+
+
+def test_fetchcore_selection_does_not_register_legacy_backends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Loading the FetchCore consumer never registers unrelated in-tree engines."""
+    from agentsorch.knowledge import search as search_module
+
+    monkeypatch.setattr(search_module, "_SEARCH_BACKENDS", {})
+    selected = search_module.get_knowledge_search_backend("fetchcore-solr")
+    assert selected.backend_id == "fetchcore-solr"
+    assert set(search_module._SEARCH_BACKENDS) == {"fetchcore-solr"}
+
+
+def test_internal_solr_backend_remains_explicit_compatibility_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Frozen historical clients can still request the in-tree Solr backend."""
+    from agentsorch.knowledge import search as search_module
+
+    monkeypatch.setattr(search_module, "_SEARCH_BACKENDS", {})
+    selected = search_module.get_knowledge_search_backend("solr")
+    assert selected.backend_id == "solr"
+    assert set(search_module._SEARCH_BACKENDS) == {"solr"}
+
+
+def test_builtin_solr_provider_fails_closed_without_fetchcore(
+    tmp_path: Path,
+) -> None:
+    """The migration must never silently fall back to the in-tree Solr engine."""
+    from agentsorch.configuration import load_config
+    from agentsorch.context.resolution import ContextProviderError
+
+    def missing(_name: str):
+        raise ModuleNotFoundError("FetchCore unavailable", name="fetchcore")
+
+    backend = FetchCoreBackendAdapter(
+        "solr",
+        runtime=InstalledFetchCoreRuntime(module_loader=missing),
+    )
+    register_knowledge_search_backend(backend, replace=True)
+    definition = load_config(tmp_path, include_global=False).context_providers[
+        "solr-knowledge"
+    ]
+    request = ContextResolutionRequest(
+        demand=Demand(id="fetchcore-unavailable", goal="Find NeedleIdentifier"),
+        workspace=tmp_path,
+        revision="fixture-revision",
+        query=ContextQuery(exact_terms=("NeedleIdentifier",)),
+        knowledge_types=("code",),
+        max_candidates=10,
+    )
+
+    with pytest.raises(ContextProviderError) as exc:
+        KnowledgeSearchProvider().resolve(definition, request)
+
+    assert exc.value.category == "unavailable"
+    assert exc.value.metadata["integration"] == "fetchcore"
+    assert exc.value.metadata["backend"] == "fetchcore-solr"

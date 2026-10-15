@@ -18,6 +18,17 @@ aprovar o QAAssessment. `ExecutionPlan`, `PlanStep`, `CanonicalContextState`,
 `ContextProfileDefinition` e persistencia por Run sao estruturas transicionais
 do bootstrap, nao uma arquitetura concorrente.
 
+## Migração de retrieval para FetchCore (#329) — slice parcial
+
+O provider builtin `solr-knowledge` agora seleciona `fetchcore-solr` para
+serving, sem alterar o default local-first nem fazer FetchCore obrigatório no
+import da aplicação. O registro de backends é seletivo por identificador.
+Backends internos continuam disponíveis por seleção explícita para compatibilidade,
+benchmarks congelados e ferramentas de indexação/diagnóstico ainda não migradas.
+Ausência de FetchCore causa erro explícito, sem fallback para o Solr interno.
+Esta etapa não remove código de indexação, não altera Resolver/Satisfaction e
+não conclui a issue #329. Validação de execução e CI depende do PR.
+
 ## Recorte atual
 
 A branch `refactor/context-first-core` redefine o bootstrap do AgentsOrch para

@@ -343,3 +343,47 @@ def test_cli_reports_stable_solr_error_category(monkeypatch: object) -> None:
     assert result.exit_code == 1
     assert "unavailable: service unavailable" in result.output
     assert '\"operation\": \"ping\"' in result.output
+
+
+def test_legacy_solr_indexer_accepts_fetchcore_serving_binding_as_policy_only(
+    tmp_path: Path,
+) -> None:
+    """A migrated serving configuration must not break legacy indexing diagnostics."""
+    from agentsorch.solr_cli import _index_retrieval_config
+
+    assert (
+        _index_retrieval_config(
+            tmp_path,
+            config_dir=None,
+            context_provider="solr-knowledge",
+        )
+        is None
+    )
+
+
+def test_legacy_solr_indexer_rejects_unrelated_retrieval_backend(
+    tmp_path: Path,
+) -> None:
+    """An unrelated serving backend cannot be mistaken for legacy Solr indexing."""
+    import pytest
+
+    from agentsorch.solr_cli import _index_retrieval_config
+
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    (config_dir / "config.yaml").write_text(
+        "context_providers:\n"
+        "  solr-knowledge:\n"
+        "    settings:\n"
+        "      backend: opensearch\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(KnowledgeSearchError) as exc:
+        _index_retrieval_config(
+            tmp_path,
+            config_dir=config_dir,
+            context_provider="solr-knowledge",
+        )
+
+    assert exc.value.category == "schema_mismatch"

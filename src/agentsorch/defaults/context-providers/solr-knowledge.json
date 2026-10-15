@@ -12,7 +12,7 @@
     "configuration"
   ],
   "settings": {
-    "backend": "solr",
+    "backend": "fetchcore-solr",
     "backend_settings": {
       "url": "http://localhost:8983/solr",
       "collection": "agentsorch-knowledge",

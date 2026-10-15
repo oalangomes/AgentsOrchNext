@@ -625,9 +625,12 @@ def _index_retrieval_config(
             },
         )
     backend = str(definition.settings.get("backend", "")).strip()
-    if backend != "solr":
+    # This CLI remains an internal indexer. Accept a FetchCore serving binding
+    # only to reuse its neutral retrieval configuration; do not invoke FetchCore
+    # or silently select a different indexing implementation here.
+    if backend not in {"solr", "fetchcore-solr"}:
         raise KnowledgeSearchError(
-            "Solr indexing retrieval provider must target the Solr backend",
+            "Solr indexing retrieval provider must target a Solr serving backend",
             category="schema_mismatch",
             metadata={
                 "context_provider": context_provider,
