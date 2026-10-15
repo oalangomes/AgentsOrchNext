@@ -352,16 +352,28 @@ class ContextNeed:
     semantics: ContextNeedSemantics | None = None
 
     def __post_init__(self) -> None:
-        if self.schema_version not in {2, 3}:
-            raise ValueError("ContextNeed schema_version must be 2 or 3")
+        if self.schema_version not in {2, 3, 4}:
+            raise ValueError("ContextNeed schema_version must be 2, 3 or 4")
         if self.requirement not in {"required", "optional"}:
             raise ValueError("ContextNeed requirement must be required or optional")
         if self.status not in CONTEXT_NEED_STATUSES:
             raise ValueError("ContextNeed status is not canonical")
         if self.schema_version == 2 and self.semantics is not None:
             raise ValueError("ContextNeed v2 cannot carry typed semantics")
-        if self.schema_version == 3 and self.semantics is None:
-            raise ValueError("ContextNeed v3 requires typed semantics")
+        if self.schema_version in {3, 4} and self.semantics is None:
+            raise ValueError("ContextNeed v3/v4 requires typed semantics")
+        if (
+            self.schema_version in {2, 3}
+            and self.semantics is not None
+            and self.semantics.satisfaction.proof_expectation is not None
+        ):
+            raise ValueError("ContextNeed v2/v3 cannot carry v4 proof expectations")
+        if (
+            self.schema_version == 4
+            and self.semantics is not None
+            and self.semantics.satisfaction.proof_expectation is None
+        ):
+            raise ValueError("ContextNeed v4 requires a governed proof expectation")
 
     def resolution_requirement(self, *, scope_ref: str = "") -> ContextResolutionRequirement:
         """Return the governed context-resolution requirement."""
@@ -430,7 +442,7 @@ class ContextNeed:
             "derivation": self.derivation,
             "provenance": self.provenance,
         }
-        if self.schema_version == 3:
+        if self.schema_version in {3, 4}:
             assert self.semantics is not None
             mapping["semantics"] = self.semantics.to_mapping()
         return mapping
