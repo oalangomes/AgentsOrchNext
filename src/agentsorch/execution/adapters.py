@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -77,6 +78,7 @@ class LifecycleAdapterCompatibility:
     project_configuration_isolated: bool
     supported_permission_grants: tuple[LifecycleExecutionPermission, ...] = ()
     enforced_permission_denials: tuple[LifecycleExecutionPermission, ...] = ()
+    adapter_owned_environment_keys: tuple[str, ...] = ()
     structured_output: bool = True
 
     def __post_init__(self) -> None:
@@ -91,6 +93,12 @@ class LifecycleAdapterCompatibility:
         ):
             if len(values) != len(set(values)) or not set(values) <= known:
                 raise ValueError(f"lifecycle adapter {field_name} are invalid")
+        if (
+            len(self.adapter_owned_environment_keys)
+            != len(set(self.adapter_owned_environment_keys))
+            or any(not key.strip() for key in self.adapter_owned_environment_keys)
+        ):
+            raise ValueError("lifecycle adapter environment keys are invalid")
 
 
 def resolve_non_mutable_lifecycle_permissions(
@@ -500,6 +508,264 @@ class CodexCliAdapter:
         )
 
 
+_OPENCODE_CERTIFIED_VERSION = "1.18.35"
+_OPENCODE_COMPATIBILITY_PROFILE = "opencode-cli-1.18.35-governed-v1"
+_OPENCODE_RESERVED_ENVIRONMENT = frozenset(
+    {
+        "HOME",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_STATE_HOME",
+    }
+)
+
+
+class OpenCodeCliAdapter:
+    """Governed lifecycle adapter for one explicitly certified OpenCode CLI surface."""
+
+    adapter_id = "opencode-cli"
+    lifecycle_compatibility = LifecycleAdapterCompatibility(
+        profile=_OPENCODE_COMPATIBILITY_PROFILE,
+        governed_execution_supported=True,
+        project_configuration_isolated=True,
+        supported_permission_grants=("workspace_read", "workspace_write"),
+        enforced_permission_denials=LIFECYCLE_EXECUTION_PERMISSIONS,
+        adapter_owned_environment_keys=(
+            "HOME",
+            "XDG_CONFIG_HOME",
+            "XDG_DATA_HOME",
+            "XDG_CACHE_HOME",
+            "XDG_STATE_HOME",
+            "OPENCODE_DISABLE_PROJECT_CONFIG",
+            "OPENCODE_DISABLE_CLAUDE_CODE",
+            "OPENCODE_DISABLE_DEFAULT_PLUGINS",
+            "OPENCODE_DISABLE_EXTERNAL_SKILLS",
+            "OPENCODE_DISABLE_LSP_DOWNLOAD",
+            "OPENCODE_DISABLE_MODELS_FETCH",
+            "OPENCODE_DISABLE_AUTOUPDATE",
+            "OPENCODE_AUTO_SHARE",
+            "OPENCODE_ENABLE_EXA",
+            "OPENCODE_ENABLE_PARALLEL",
+            "OPENCODE_PERMISSION",
+        ),
+        structured_output=True,
+    )
+
+    def doctor(self, definition: CoderDefinition) -> dict[str, object]:
+        """Report installation separately from the currently certified governed surface."""
+
+        report = _doctor(definition)
+        installed_version = _normalize_opencode_version(str(report.get("version", "")))
+        certified = bool(report.get("available")) and installed_version == _OPENCODE_CERTIFIED_VERSION
+        report.update(
+            {
+                "compatibility_profile": _OPENCODE_COMPATIBILITY_PROFILE,
+                "certified_version": _OPENCODE_CERTIFIED_VERSION,
+                "installed_version": installed_version,
+                "governed_execution_supported": certified,
+                "project_configuration_isolated": certified,
+                "safe_prompt_transport": "stdin" if certified else "unverified",
+                "structured_output": "json-events" if certified else "unverified",
+            }
+        )
+        if report.get("available") and not certified:
+            report["reason"] = "uncertified_opencode_version"
+        return report
+
+    def build_invocation(
+        self,
+        definition: CoderDefinition,
+        step: PlanStep,
+        *,
+        prompt: str,
+        workspace: Path,
+        expected_outputs: tuple[str, ...] = (),
+    ) -> CoderInvocation:
+        """Keep the transitional PlanStep path out of the governed OpenCode integration."""
+
+        del definition, step, prompt, workspace, expected_outputs
+        raise CoderAdapterError("legacy_plan_step_not_supported:opencode-cli")
+
+    def build_lifecycle_invocation(
+        self,
+        definition: CoderDefinition,
+        envelope: ExecutionContextEnvelope,
+        *,
+        prompt: str,
+        workspace: Path,
+        options: LifecycleProcessOptions,
+    ) -> CoderInvocation:
+        """Translate one immutable Envelope to an isolated OpenCode run."""
+
+        permissions = (
+            resolve_mutable_lifecycle_permissions(envelope)
+            if options.sandbox == "workspace-write"
+            else resolve_non_mutable_lifecycle_permissions(envelope)
+        )
+        require_lifecycle_adapter_compatibility(self, permissions)
+
+        doctor = self.doctor(definition)
+        if not bool(doctor.get("governed_execution_supported")):
+            reason = str(doctor.get("reason", "governed_execution_unsupported"))
+            raise CoderAdapterError(f"{reason}:opencode-cli")
+        if options.reasoning_effort is not None:
+            raise CoderAdapterError("opencode_reasoning_effort_requires_explicit_variant_contract")
+        if options.result_schema_path is None:
+            raise CoderAdapterError("lifecycle_result_schema_path_missing")
+
+        environment = _isolated_opencode_environment(
+            options.environment,
+            permissions=permissions,
+            isolation_root=options.result_schema_path.parent / "opencode-runtime",
+        )
+        argv = [
+            definition.command,
+            "--pure",
+            "run",
+            "--format",
+            "json",
+            "--dir",
+            str(workspace.resolve()),
+        ]
+        if options.model:
+            argv.extend(["--model", options.model])
+
+        return CoderInvocation(
+            executor=definition.id,
+            adapter=definition.adapter,
+            argv=tuple(argv),
+            stdin=prompt,
+            workspace=workspace.resolve(),
+            timeout_seconds=options.timeout_seconds,
+            environment=environment,
+            cancel_file=options.cancel_file,
+            inherit_ambient_environment=False,
+            effective_permissions=permissions,
+        )
+
+    def run(self, invocation: CoderInvocation) -> CoderResult:
+        """Run OpenCode and normalize only executor-visible text JSON output."""
+
+        return _run_process(invocation, _normalize_opencode)
+
+
+def _normalize_opencode_version(value: str) -> str:
+    """Extract a conservative semver identity from OpenCode version output."""
+
+    match = re.search(r"(?<!\d)(\d+\.\d+\.\d+)(?!\d)", value)
+    return match.group(1) if match else ""
+
+
+def _isolated_opencode_environment(
+    configured: dict[str, str],
+    *,
+    permissions: ResolvedLifecyclePermissions,
+    isolation_root: Path,
+) -> dict[str, str]:
+    """Build an explicit environment that cannot inherit OpenCode policy/config sources."""
+
+    reserved = sorted(
+        key
+        for key in configured
+        if key in _OPENCODE_RESERVED_ENVIRONMENT or key.startswith("OPENCODE_")
+    )
+    if reserved:
+        raise CoderAdapterError(
+            "opencode_reserved_environment_not_allowed:" + ",".join(reserved)
+        )
+
+    root = isolation_root.resolve()
+    home = root / "home"
+    xdg_config = root / "xdg-config"
+    xdg_data = root / "xdg-data"
+    xdg_cache = root / "xdg-cache"
+    xdg_state = root / "xdg-state"
+    for directory in (home, xdg_config, xdg_data, xdg_cache, xdg_state):
+        directory.mkdir(parents=True, exist_ok=True)
+
+    # OpenCode prepares plugin-development dependencies for config directories even
+    # when plugins are disabled. Seed a deterministic no-op npm shape so the
+    # isolated config roots never need a package download.
+    for config_dir in (xdg_config / "opencode", home / ".opencode"):
+        _seed_opencode_config_directory(config_dir)
+
+    permission = {
+        "*": "deny",
+        "read": "allow" if "workspace_read" in permissions.granted else "deny",
+        "glob": "allow" if "workspace_read" in permissions.granted else "deny",
+        "grep": "allow" if "workspace_read" in permissions.granted else "deny",
+        "edit": "allow" if "workspace_write" in permissions.granted else "deny",
+        "bash": "deny",
+        "webfetch": "deny",
+        "websearch": "deny",
+        "external_directory": "deny",
+        "task": "deny",
+        "skill": "deny",
+        "lsp": "deny",
+        "question": "deny",
+    }
+
+    return {
+        **configured,
+        "HOME": str(home),
+        "XDG_CONFIG_HOME": str(xdg_config),
+        "XDG_DATA_HOME": str(xdg_data),
+        "XDG_CACHE_HOME": str(xdg_cache),
+        "XDG_STATE_HOME": str(xdg_state),
+        "OPENCODE_DISABLE_PROJECT_CONFIG": "1",
+        "OPENCODE_DISABLE_CLAUDE_CODE": "1",
+        "OPENCODE_DISABLE_DEFAULT_PLUGINS": "1",
+        "OPENCODE_DISABLE_EXTERNAL_SKILLS": "1",
+        "OPENCODE_DISABLE_LSP_DOWNLOAD": "1",
+        "OPENCODE_DISABLE_MODELS_FETCH": "1",
+        "OPENCODE_DISABLE_AUTOUPDATE": "1",
+        "OPENCODE_AUTO_SHARE": "0",
+        "OPENCODE_ENABLE_EXA": "0",
+        "OPENCODE_ENABLE_PARALLEL": "0",
+        "OPENCODE_PERMISSION": json.dumps(permission, sort_keys=True, separators=(",", ":")),
+    }
+
+
+def _seed_opencode_config_directory(directory: Path) -> None:
+    """Prevent OpenCode config bootstrap from needing npm/network side effects."""
+
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "node_modules").mkdir(exist_ok=True)
+    dependency = {"@opencode-ai/plugin": _OPENCODE_CERTIFIED_VERSION}
+    (directory / "package.json").write_text(
+        json.dumps({"dependencies": dependency}, sort_keys=True),
+        encoding="utf-8",
+    )
+    (directory / "package-lock.json").write_text(
+        json.dumps({"packages": {"": {"dependencies": dependency}}}, sort_keys=True),
+        encoding="utf-8",
+    )
+
+
+def _normalize_opencode(returncode: int | None, stdout: str, stderr: str) -> CoderResult:
+    """Normalize OpenCode JSONL while discarding reasoning and unknown event types."""
+
+    final_message = ""
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(event, dict) or event.get("type") != "text":
+            continue
+        part = event.get("part")
+        if isinstance(part, dict) and isinstance(part.get("text"), str):
+            final_message = str(part["text"])
+    return CoderResult(
+        status="succeeded" if returncode == 0 else "failed",
+        returncode=returncode,
+        stdout=stdout,
+        stderr=stderr,
+        final_message=final_message,
+    )
+
+
 class GitHubCopilotCliAdapter:
     """Programmatic GitHub Copilot CLI executor with bounded tool permissions."""
 
@@ -571,6 +837,7 @@ class GitHubCopilotCliAdapter:
 
 _ADAPTERS: dict[str, CoderAdapter] = {
     CodexCliAdapter.adapter_id: CodexCliAdapter(),
+    OpenCodeCliAdapter.adapter_id: OpenCodeCliAdapter(),
     GitHubCopilotCliAdapter.adapter_id: GitHubCopilotCliAdapter(),
 }
 

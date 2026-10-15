@@ -1,0 +1,12 @@
+{
+  "adapter": "opencode-cli",
+  "command": "opencode",
+  "defaults": {
+    "max_context_tokens": 24000,
+    "sandbox": "workspace-write",
+    "timeout_seconds": 900
+  },
+  "allowed_options": {
+    "sandbox": ["read-only", "workspace-write"]
+  }
+}
