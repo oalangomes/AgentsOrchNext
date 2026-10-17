@@ -41,9 +41,18 @@ unavailability fails closed; there is no automatic fallback to the in-tree Solr
 implementation. This is a partial #329 migration: physical backend/indexer and
 CLI retirement is deliberately deferred until dependent paths are migrated.
 
+## Legacy implementation isolation
+
+Production FetchCore backend selection now avoids eager imports of in-tree
+ingestion and post-acquisition reranking internals. Legacy public ingestion
+exports and explicitly enabled reranking remain available on demand.
+See [internal retirement inventory](fetchcore-internal-retirement-inventory.md)
+for the classification and removal gates. This does not yet remove internal
+backend implementations.
+
 ## Late binding
 
-FetchCore is currently a separate private repository.
+FetchCore is a separate repository/package.
 
 AgentsOrch therefore does not import FetchCore at package import time and does not
 make the base package depend on cross-repository credentials.

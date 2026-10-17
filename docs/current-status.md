@@ -29,6 +29,17 @@ Ausência de FetchCore causa erro explícito, sem fallback para o Solr interno.
 Esta etapa não remove código de indexação, não altera Resolver/Satisfaction e
 não conclui a issue #329. Validação de execução e CI depende do PR.
 
+## Boundary isolation — next FetchCore retirement slice
+
+O facade de `agentsorch.knowledge` carrega os exports de ingestão antiga
+somente quando solicitados. `KnowledgeSearchProvider` não carrega os kernels
+de reranking interno até habilitação explícita. A busca com `fetchcore-solr`
+preserva o backend late-bound, sem import obrigatório do FetchCore nem fallback
+para engines antigos. Código de indexação e backends duplicados continuam
+fisicamente no repositório por compatibilidade e são inventariados em
+`docs/architecture/fetchcore-internal-retirement-inventory.md`.
+A execução dos testes e checks desta etapa deve ser verificada no PR.
+
 ## Recorte atual
 
 A branch `refactor/context-first-core` redefine o bootstrap do AgentsOrch para

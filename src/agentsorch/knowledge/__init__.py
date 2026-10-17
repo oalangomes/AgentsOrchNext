@@ -1,5 +1,24 @@
-"""Knowledge ingestion exposed through the former module's public facade."""
+"""Knowledge compatibility facade with lazily loaded legacy ingestion exports."""
 
-from agentsorch.knowledge.ingestion import IngestionResult, KnowledgeError, SolrKnowledgeIndexer
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from agentsorch.knowledge.ingestion import IngestionResult, KnowledgeError, SolrKnowledgeIndexer
 
 __all__ = ["IngestionResult", "KnowledgeError", "SolrKnowledgeIndexer"]
+
+
+def __getattr__(name: str) -> object:
+    """Load an explicitly requested legacy ingestion export on demand."""
+    if name not in __all__:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+    from agentsorch.knowledge.ingestion import IngestionResult, KnowledgeError, SolrKnowledgeIndexer
+
+    return {
+        "IngestionResult": IngestionResult,
+        "KnowledgeError": KnowledgeError,
+        "SolrKnowledgeIndexer": SolrKnowledgeIndexer,
+    }[name]
