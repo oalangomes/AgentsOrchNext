@@ -33,7 +33,9 @@ não conclui a issue #329. Validação de execução e CI depende do PR.
 
 O facade de `agentsorch.knowledge` carrega os exports de ingestão antiga
 somente quando solicitados. `KnowledgeSearchProvider` não carrega os kernels
-de reranking interno até habilitação explícita. A busca com `fetchcore-solr`
+de reranking interno durante a seleção de backend. O gate experimental continua
+rejeitando scorers não promovidos antes da aquisição no produto; o kernel
+permanece disponível para execução experimental controlada. A busca com `fetchcore-solr`
 preserva o backend late-bound, sem import obrigatório do FetchCore nem fallback
 para engines antigos. Código de indexação e backends duplicados continuam
 fisicamente no repositório por compatibilidade e são inventariados em

@@ -24,8 +24,9 @@ This is a migration inventory, not a claim of completed file removal.
 
 The base knowledge facade and the FetchCore-backed search path no longer
 **eagerly import** the in-tree ingestion or post-acquisition reranking modules.
-Legacy exports and explicitly configured reranking continue to work through
-lazy loading. This is dependency isolation only: it does **not** remove
+Legacy exports remain available through lazy loading. The reranking kernel is
+retained for controlled experimental callers; product requests still reject
+unpromoted scorers before acquisition. This is dependency isolation only: it does **not** remove
 duplicated implementation code or make FetchCore mandatory.
 
 ## Next removal gates

@@ -45,7 +45,10 @@ CLI retirement is deliberately deferred until dependent paths are migrated.
 
 Production FetchCore backend selection now avoids eager imports of in-tree
 ingestion and post-acquisition reranking internals. Legacy public ingestion
-exports and explicitly enabled reranking remain available on demand.
+exports remain available on demand. The experimental reranking kernel remains
+available to controlled callers; product requests still fail closed before
+acquisition because no scorer has been promoted. Lazy loading does not change
+that gate.
 See [internal retirement inventory](fetchcore-internal-retirement-inventory.md)
 for the classification and removal gates. This does not yet remove internal
 backend implementations.

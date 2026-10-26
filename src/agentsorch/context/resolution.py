@@ -7880,6 +7880,8 @@ def evaluate_requirement_satisfaction(
         if proof is not None
         else (False, ())
     )
+    alignment_score: float | None
+    alignment_source: str | None
     if proof is not None:
         # Proof is owned by the governed Need. QueryPlan, rank, score and
         # retrieve_for_need cannot influence this decision.

@@ -12,7 +12,7 @@ def test_builtin_configuration_contains_no_agent_or_flow_catalog(tmp_path: Path)
     assert not hasattr(config, "agents")
     assert not hasattr(config, "flows")
     assert set(config.context_profiles) == {"developer"}
-    assert set(config.coders) == {"codex", "github-copilot"}
+    assert set(config.coders) == {"codex", "github-copilot", "opencode"}
     assert config.default_profile == "developer"
     assert config.default_executor == "codex"
 

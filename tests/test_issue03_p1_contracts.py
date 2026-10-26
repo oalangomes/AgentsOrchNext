@@ -174,7 +174,7 @@ def test_context_need_v2_remains_lossless_and_v3_semantics_are_not_invented() ->
     assert restored.semantics is None
     assert restored.to_mapping() == previous
     validate_canonical_contract("context-need.schema.json", previous, version=2)
-    with pytest.raises(ValueError, match="v3 requires typed semantics"):
+    with pytest.raises(ValueError, match="v3/v4 requires typed semantics"):
         ContextNeed.from_mapping({**previous, "schema_version": 3})
     with pytest.raises(ValidationError):
         validate_canonical_contract(

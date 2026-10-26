@@ -12,6 +12,7 @@ from agentsorch.context.resolution import (
 )
 from agentsorch.contracts import Demand
 from agentsorch.knowledge.reranking import RerankCandidate, RerankScore
+from agentsorch.knowledge import reranking_runtime
 from agentsorch.knowledge.reranking_runtime import (
     RerankScorerExperimentalError,
     RerankScorerUnavailableError,
@@ -268,3 +269,63 @@ def test_disabled_reranking_preserves_baseline_order_and_does_not_call_scorer(
     ]
     assert scorer.calls == []
     assert "reranking" not in result.metadata
+
+
+def test_provider_lazily_applies_bound_scorer_without_changing_candidate_evidence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exercise deferred application with a test binding, without product promotion."""
+    backend = FixtureRerankBackend("fixture-rerank-bound")
+    scorer = FixtureRerankScorer()
+    register_knowledge_search_backend(backend, replace=True)
+    register_rerank_scorer(scorer, replace=True)
+    bindings: list[tuple[str, str]] = []
+
+    def resolve_test_scorer(scorer_id: str, scorer_version: str) -> FixtureRerankScorer:
+        bindings.append((scorer_id, scorer_version))
+        assert get_rerank_scorer(
+            scorer_id, scorer_version, allow_experimental=True
+        ) is scorer
+        return scorer
+
+    # Only this test supplies a binding. The production registry continues to
+    # reject experimental scorers before acquisition, as the negative test proves.
+    monkeypatch.setattr(reranking_runtime, "get_rerank_scorer", resolve_test_scorer)
+    definition = _definition(
+        backend.backend_id,
+        reranking={
+            "enabled": True,
+            "scorer": {"id": scorer.scorer_id, "version": scorer.scorer_version},
+            "window_size": 2,
+        },
+    )
+
+    result = KnowledgeSearchProvider().resolve(definition, _request(tmp_path))
+
+    assert bindings == [(scorer.scorer_id, scorer.scorer_version)]
+    assert len(backend.calls) == 1
+    assert len(scorer.calls) == 1
+    assert [item.candidate_id for item in scorer.calls[0][1]] == [
+        "candidate-a", "candidate-b"
+    ]
+    assert [item.id for item in result.candidates] == [
+        "candidate-b", "candidate-a", "candidate-c"
+    ]
+    for candidate in result.candidates:
+        original = {
+            "candidate-a": ("src/a.py", 0.9),
+            "candidate-b": ("src/b.py", 0.8),
+            "candidate-c": ("src/c.py", 0.7),
+        }[candidate.id]
+        assert candidate.source_ref == original[0]
+        assert candidate.score == original[1]
+        assert candidate.content == f"# {candidate.id}\nvalue = True"
+        assert candidate.revision == "fixture-revision"
+        assert candidate.checksum == f"sha256:{candidate.id}"
+    assert result.metadata["reranking"]["applied"] is True
+    assert result.metadata["reranking"]["effective_window_size"] == 2
+
+    # The test binding does not grant callers a product promotion afterward.
+    with pytest.raises(RerankScorerExperimentalError):
+        get_rerank_scorer(scorer.scorer_id, scorer.scorer_version)
