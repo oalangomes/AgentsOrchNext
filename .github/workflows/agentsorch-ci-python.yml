@@ -5,17 +5,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      runner_mode:
-        description: Runner mode
-        required: false
-        default: default
-        type: choice
-        options:
-          - default
-          - self-force
-          - self
-          - self-skip
 
 concurrency:
   group: context-first-core-ci-${{ github.event.pull_request.number || github.ref }}
@@ -49,11 +38,13 @@ jobs:
           set -euo pipefail
 
           if [ "${EVENT_NAME}" != "pull_request" ]; then
-            echo "lightweight_only=false" >> "$GITHUB_OUTPUT"
-            echo "prod_python_changed=false" >> "$GITHUB_OUTPUT"
-            echo "solr_impact=true" >> "$GITHUB_OUTPUT"
-            echo "opensearch_impact=true" >> "$GITHUB_OUTPUT"
-            echo "qdrant_impact=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "lightweight_only=false"
+              echo "prod_python_changed=false"
+              echo "solr_impact=true"
+              echo "opensearch_impact=true"
+              echo "qdrant_impact=true"
+            } >> "$GITHUB_OUTPUT"
             echo "Non-PR event: using conservative full validation."
             exit 0
           fi
@@ -74,7 +65,7 @@ jobs:
             [ -n "${path}" ] || continue
 
             case "${path}" in
-              docs/*|*.md|AGENTS.md|CODEX_RULES.md|LICENSE*|.github/PULL_REQUEST_TEMPLATE.md|.github/ISSUE_TEMPLATE/*|.serena/*)
+              docs/*|*.md|LICENSE*|.github/ISSUE_TEMPLATE/*|.serena/*)
                 ;;
               *)
                 lightweight_only=false
@@ -106,11 +97,13 @@ jobs:
             esac
           done < "${changed_file}"
 
-          echo "lightweight_only=${lightweight_only}" >> "$GITHUB_OUTPUT"
-          echo "prod_python_changed=${prod_python_changed}" >> "$GITHUB_OUTPUT"
-          echo "solr_impact=${solr_impact}" >> "$GITHUB_OUTPUT"
-          echo "opensearch_impact=${opensearch_impact}" >> "$GITHUB_OUTPUT"
-          echo "qdrant_impact=${qdrant_impact}" >> "$GITHUB_OUTPUT"
+          {
+            echo "lightweight_only=${lightweight_only}"
+            echo "prod_python_changed=${prod_python_changed}"
+            echo "solr_impact=${solr_impact}"
+            echo "opensearch_impact=${opensearch_impact}"
+            echo "qdrant_impact=${qdrant_impact}"
+          } >> "$GITHUB_OUTPUT"
 
           echo "lightweight_only=${lightweight_only}"
           echo "prod_python_changed=${prod_python_changed}"
@@ -185,22 +178,11 @@ jobs:
       - name: Verify repository guidance
         run: python scripts/verify_repository_guidance.py
 
-  route-runner:
-    needs: classify
-    if: needs.classify.outputs.lightweight_only != 'true'
-    uses: ./.github/workflows/runner-routing.yml
-    with:
-      runner_mode: ${{ github.event.inputs.runner_mode || 'default' }}
-      has_self_force: ${{ contains(github.event.pull_request.labels.*.name, 'Self --force') }}
-      has_self: ${{ contains(github.event.pull_request.labels.*.name, 'Self') }}
-      has_self_skip: ${{ contains(github.event.pull_request.labels.*.name, 'Self --skip') }}
-    secrets: inherit
-
   fast-feedback:
     name: Fast feedback gate
-    needs: [classify, route-runner]
+    needs: classify
     if: needs.classify.outputs.lightweight_only != 'true'
-    runs-on: ${{ fromJSON(needs.route-runner.outputs.runs_on) }}
+    runs-on: [self-hosted, linux, local-runner]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
@@ -209,7 +191,6 @@ jobs:
       - name: Show selected runner
         shell: bash
         run: |
-          echo "Selected mode: ${{ needs.route-runner.outputs.mode }}"
           echo "Runner: ${{ runner.name }}"
           echo "OS: ${{ runner.os }}"
       - uses: actions/setup-python@v6
@@ -258,9 +239,9 @@ jobs:
 
   test-shards:
     name: Tests / ${{ matrix.shard }}
-    needs: [classify, route-runner, fast-feedback]
+    needs: [classify, fast-feedback]
     if: needs.classify.outputs.lightweight_only != 'true'
-    runs-on: ${{ fromJSON(needs.route-runner.outputs.runs_on) }}
+    runs-on: [self-hosted, linux, local-runner]
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -283,7 +264,6 @@ jobs:
       - name: Show selected runner
         shell: bash
         run: |
-          echo "Selected mode: ${{ needs.route-runner.outputs.mode }}"
           echo "Shard: ${{ matrix.shard }}"
           echo "Runner: ${{ runner.name }}"
           echo "OS: ${{ runner.os }}"
@@ -386,9 +366,9 @@ jobs:
 
   package:
     name: Build package
-    needs: [classify, route-runner, coverage]
+    needs: [classify, coverage]
     if: needs.classify.outputs.lightweight_only != 'true'
-    runs-on: ${{ fromJSON(needs.route-runner.outputs.runs_on) }}
+    runs-on: [self-hosted, linux, local-runner]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
@@ -408,7 +388,23 @@ jobs:
       - name: Build package
         run: python -m build
       - name: Verify packaged defaults
-        run: python -c "from pathlib import Path; import agentsorch; root=Path(agentsorch.__file__).parent; assert (root/'defaults/context-profiles/developer.json').is_file(); assert (root/'defaults/executors/codex.json').is_file(); assert (root/'defaults/executors/github-copilot.json').is_file(); assert (root/'defaults/context-providers/local-semantic-code.json').is_file(); assert (root/'defaults/context-providers/solr-knowledge.json').is_file(); assert (root/'defaults/context-providers/local.json').is_file()"
+        run: |
+          python -m pip install --force-reinstall --no-deps dist/*.whl
+          python -I - <<'PY'
+          from importlib.resources import files
+
+          defaults = files("agentsorch").joinpath("defaults")
+          for path in (
+              "context-profiles/developer.json",
+              "executors/codex.json",
+              "executors/github-copilot.json",
+              "executors/opencode.json",
+              "context-providers/local-semantic-code.json",
+              "context-providers/solr-knowledge.json",
+              "context-providers/local.json",
+          ):
+              assert defaults.joinpath(*path.split("/")).is_file(), path
+          PY
 
   core:
     name: Full tests and package
@@ -473,7 +469,8 @@ jobs:
       - name: Start pinned local Solr
         run: |
           docker compose up -d --wait solr
-          echo "SOLR_URL=http://$(docker compose port solr 8983)/solr" >> "$GITHUB_ENV"
+          solr_address="$(docker compose port solr 8983)"
+          echo "SOLR_URL=http://${solr_address}/solr" >> "$GITHUB_ENV"
       - name: Validate bootstrap
         run: agentsorch-solr bootstrap
       - name: Run real Solr integration suite
@@ -513,7 +510,8 @@ jobs:
       - name: Start pinned OpenSearch
         run: |
           docker compose --profile opensearch up -d --wait opensearch
-          echo "OPENSEARCH_URL=http://$(docker compose --profile opensearch port opensearch 9200)" >> "$GITHUB_ENV"
+          opensearch_address="$(docker compose --profile opensearch port opensearch 9200)"
+          echo "OPENSEARCH_URL=http://${opensearch_address}" >> "$GITHUB_ENV"
       - name: Validate bootstrap
         run: agentsorch-opensearch bootstrap
       - name: Run real OpenSearch integration suite
@@ -551,10 +549,11 @@ jobs:
       - name: Start pinned Qdrant
         run: |
           docker compose --profile qdrant up -d qdrant
-          echo "QDRANT_URL=http://$(docker compose --profile qdrant port qdrant 6333)" >> "$GITHUB_ENV"
+          qdrant_address="$(docker compose --profile qdrant port qdrant 6333)"
+          echo "QDRANT_URL=http://${qdrant_address}" >> "$GITHUB_ENV"
       - name: Wait for Qdrant
         run: |
-          for attempt in $(seq 1 60); do
+          for _attempt in $(seq 1 60); do
             if curl --fail --silent "$QDRANT_URL/collections" >/dev/null; then
               exit 0
             fi
@@ -571,7 +570,7 @@ jobs:
   validation:
     name: PR validation
     if: always()
-    needs: [classify, lightweight-lint, route-runner, fast-feedback, core, solr-integration, opensearch-integration, qdrant-integration]
+    needs: [classify, lightweight-lint, fast-feedback, core, solr-integration, opensearch-integration, qdrant-integration]
     runs-on: [self-hosted, linux, local-runner]
     timeout-minutes: 5
     steps:
@@ -584,7 +583,6 @@ jobs:
           QDRANT_IMPACT: ${{ needs.classify.outputs.qdrant_impact }}
           CLASSIFY_RESULT: ${{ needs.classify.result }}
           LIGHTWEIGHT_RESULT: ${{ needs.lightweight-lint.result }}
-          ROUTE_RESULT: ${{ needs.route-runner.result }}
           FAST_RESULT: ${{ needs.fast-feedback.result }}
           CORE_RESULT: ${{ needs.core.result }}
           SOLR_RESULT: ${{ needs.solr-integration.result }}
@@ -607,10 +605,6 @@ jobs:
             exit 0
           fi
 
-          [ "${ROUTE_RESULT}" = "success" ] || {
-            echo "Runner routing failed."
-            exit 1
-          }
           [ "${FAST_RESULT}" = "success" ] || {
             echo "Fast feedback failed."
             exit 1

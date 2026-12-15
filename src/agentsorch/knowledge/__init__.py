@@ -10,6 +10,11 @@ if TYPE_CHECKING:
 __all__ = ["IngestionResult", "KnowledgeError", "SolrKnowledgeIndexer"]
 
 
+def __dir__() -> list[str]:
+    """Discover public legacy names without importing the ingestion module."""
+    return sorted(set(globals()).union(__all__))
+
+
 def __getattr__(name: str) -> object:
     """Load an explicitly requested legacy ingestion export on demand."""
     if name not in __all__:

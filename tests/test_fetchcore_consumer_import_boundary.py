@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -11,18 +10,12 @@ from pathlib import Path
 def _run_fresh_python(code: str) -> None:
     """Evaluate import isolation in a fresh process, independent of pytest imports."""
     source = str(Path(__file__).resolve().parents[1] / "src")
-    env = {
-        **os.environ,
-        "PYTHONPATH": os.pathsep.join(
-            value for value in (source, os.environ.get("PYTHONPATH", "")) if value
-        ),
-    }
+    bootstrap = "import sys\nsys.path.insert(0, sys.argv[1])\n"
     result = subprocess.run(
-        [sys.executable, "-c", code],
+        [sys.executable, "-I", "-c", bootstrap + code, source],
         check=False,
         capture_output=True,
         text=True,
-        env=env,
         timeout=20,
     )
     assert result.returncode == 0, result.stderr
@@ -33,9 +26,16 @@ def test_fetchcore_serving_lookup_does_not_load_in_tree_ingestion_or_reranking()
     _run_fresh_python(
         """
 import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from agentsorch.configuration import load_config
 from agentsorch.knowledge.search import get_knowledge_search_backend
 
-backend = get_knowledge_search_backend("fetchcore-solr")
+with TemporaryDirectory() as directory:
+    config = load_config(Path(directory), include_global=False)
+    backend_id = config.context_providers["solr-knowledge"].settings["backend"]
+
+backend = get_knowledge_search_backend(backend_id)
 assert backend.backend_id == "fetchcore-solr"
 
 for forbidden in (
@@ -46,7 +46,9 @@ for forbidden in (
     "agentsorch.knowledge.backends.solr",
     "fetchcore",
 ):
-    assert forbidden not in sys.modules, forbidden
+    assert not any(
+        name == forbidden or name.startswith(forbidden + ".") for name in sys.modules
+    ), forbidden
 """
     )
 
@@ -58,10 +60,16 @@ def test_legacy_ingestion_facade_preserves_explicit_public_exports() -> None:
 import sys
 import agentsorch.knowledge as knowledge
 
+assert knowledge.__all__ == ["IngestionResult", "KnowledgeError", "SolrKnowledgeIndexer"]
+assert set(knowledge.__all__) <= set(dir(knowledge))
 assert "agentsorch.knowledge.ingestion" not in sys.modules
+
+from agentsorch.knowledge import *
+from agentsorch.knowledge import ingestion
+
 for name in knowledge.__all__:
-    value = getattr(knowledge, name)
-    assert value is getattr(__import__("agentsorch.knowledge.ingestion", fromlist=[name]), name)
+    assert globals()[name] is getattr(ingestion, name)
+    assert getattr(knowledge, name) is getattr(ingestion, name)
 
 assert "agentsorch.knowledge.ingestion" in sys.modules
 try:
