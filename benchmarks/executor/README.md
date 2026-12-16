@@ -4,24 +4,19 @@ This directory owns the repository-level execution contract for controlled bench
 
 ## Contract
 
-A benchmark execution separates four identities:
+Dispatch the workflow manually from the repository's default branch. Supply
+the full 40-character `repository_sha` and optionally a repository-relative
+`manifest_path` (defaults to `.agentsorch/benchmark.yaml`). The hosted
+preflight verifies that the requested SHA is reachable from the dispatched
+default-branch revision before it checks out that exact SHA and validates the
+manifest. The self-hosted job starts only after the preflight succeeds and
+validates the same manifest again. This preserves exact-SHA reruns after the
+default branch advances. To qualify unmerged benchmark code, use the local
+executor CLI with the intended corpus and manifest.
 
-```text
-branch name        = human navigation only
-PR label Benchmark = explicit capacity authorization
-manifest           = scientific execution contract
-repository SHA     = exact code identity
-```
-
-For PR-triggered runs, the manifest path is fixed to:
-
-```text
-.agentsorch/benchmark.yaml
-```
-
-The manifest is validated on a GitHub-hosted runner before any repository code is allowed to execute on the self-hosted runner. Fork PRs fail closed. The self-hosted stage checks out the exact validated head SHA and validates the manifest again.
-
-A manual `workflow_dispatch` rerun requires an explicit full 40-character `repository_sha` plus a repository-relative manifest path. The workflow ref selects the trusted workflow definition; benchmark code and the manifest are checked out from the explicit benchmark SHA. This keeps deliberate reruns bound to the exact code identity even if a branch has moved since the original run.
+The self-hosted job requires the frozen local corpus. Dense and hybrid modes
+may additionally require a model served by local Ollama. PR events do not
+trigger the benchmark workflow.
 
 ## Branch convention
 
@@ -133,7 +128,11 @@ Every execution writes a `GovernedBenchmarkEvidence` envelope containing:
 - safe runner OS/architecture metadata;
 - expected GitHub Actions artifact name.
 
-Raw stdout/stderr and copied driver payload are stored beside `evidence.json` and uploaded as a workflow artifact. Important scientific promotion decisions must still be persisted in repository-controlled evidence; GitHub Actions artifact retention is not the durable source of truth.
+The runner keeps raw stdout, stderr, driver output and `evidence.json` under
+`${XDG_STATE_HOME:-$HOME/.local/state}/agentsorch/benchmark-executor/<run-id>/<attempt>`.
+The public workflow publishes the status summary. Raw evidence is uploaded
+as a workflow artifact only for private repositories. Persist scientific
+promotion decisions in repository-controlled evidence.
 
 ## Current driver registry
 

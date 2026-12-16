@@ -1,8 +1,6 @@
 name: Governed benchmark executor
 
 on:
-  pull_request:
-    types: [labeled]
   workflow_dispatch:
     inputs:
       repository_sha:
@@ -17,16 +15,14 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
 
 concurrency:
-  group: governed-benchmark-${{ github.event.pull_request.number || github.ref }}
+  group: governed-benchmark-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   preflight:
     name: Validate benchmark authorization and manifest
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'Benchmark'
     runs-on: ubuntu-latest
     outputs:
       benchmark_sha: ${{ steps.trust.outputs.benchmark_sha }}
@@ -42,30 +38,19 @@ jobs:
         id: trust
         shell: bash
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          EVENT_LABEL: ${{ github.event.label.name || '' }}
-          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || '' }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
-          DISPATCH_SHA: ${{ inputs.repository_sha || '' }}
-          DISPATCH_MANIFEST: ${{ inputs.manifest_path || '.agentsorch/benchmark.yaml' }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          DISPATCH_SHA: ${{ inputs.repository_sha }}
+          DISPATCH_MANIFEST: ${{ inputs.manifest_path }}
         run: |
           set -euo pipefail
 
-          if [[ "$EVENT_NAME" == "pull_request" ]]; then
-            if [[ "$EVENT_LABEL" != "Benchmark" ]]; then
-              echo "Benchmark execution requires the Benchmark label." >&2
-              exit 2
-            fi
-            if [[ "$HEAD_REPOSITORY" != "$GITHUB_REPOSITORY" ]]; then
-              echo "Fork PR benchmark execution is forbidden on self-hosted runners." >&2
-              exit 3
-            fi
-            benchmark_sha="$HEAD_SHA"
-            manifest_path=".agentsorch/benchmark.yaml"
-          else
-            benchmark_sha="$DISPATCH_SHA"
-            manifest_path="$DISPATCH_MANIFEST"
+          if [[ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
+            echo "Dispatch the workflow from the default branch to use local capacity." >&2
+            exit 3
           fi
+
+          benchmark_sha="$DISPATCH_SHA"
+          manifest_path="$DISPATCH_MANIFEST"
 
           if [[ ! "$benchmark_sha" =~ ^[0-9a-f]{40}$ ]]; then
             echo "Benchmark SHA must be an exact full commit SHA." >&2
@@ -83,11 +68,23 @@ jobs:
           echo "benchmark_sha=$benchmark_sha" >> "$GITHUB_OUTPUT"
           echo "manifest_path=$manifest_path" >> "$GITHUB_OUTPUT"
 
-      - name: Checkout exact authorized SHA
+      - name: Checkout trusted workflow revision
         uses: actions/checkout@v5
         with:
-          ref: ${{ steps.trust.outputs.benchmark_sha }}
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: Verify benchmark SHA and checkout
+        shell: bash
+        env:
+          BENCHMARK_SHA: ${{ steps.trust.outputs.benchmark_sha }}
+        run: |
+          set -euo pipefail
+          if ! git merge-base --is-ancestor "$BENCHMARK_SHA" HEAD; then
+            echo "The benchmark SHA must be reachable from the dispatched default-branch revision." >&2
+            exit 7
+          fi
+          git checkout --detach "$BENCHMARK_SHA"
 
       - name: Set up Python
         uses: actions/setup-python@v6
@@ -128,17 +125,10 @@ jobs:
               stream.write(f"ollama_model={plan['requirements']['ollama_model'] or ''}\n")
           PY
 
-  route-runner:
-    name: Route benchmark runner
-    needs: preflight
-    uses: ./.github/workflows/runner-routing.yml
-    with:
-      runner_mode: self
-
   execute:
     name: Execute governed benchmark
-    needs: [preflight, route-runner]
-    runs-on: ${{ fromJSON(needs.route-runner.outputs.runs_on) }}
+    needs: preflight
+    runs-on: [self-hosted, linux, local-runner]
     timeout-minutes: 300
     env:
       TOKENIZERS_PARALLELISM: "false"
@@ -313,11 +303,13 @@ jobs:
             compose_file="$(wslpath -w "$compose_file")"
             env_file="$(wslpath -w "$env_file")"
           fi
-          echo "compose_file=$compose_file" >> "$GITHUB_OUTPUT"
-          echo "env_file=$env_file" >> "$GITHUB_OUTPUT"
-          echo "project=agentsorch-governed-benchmark-${GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"
-          echo "opensearch_port=$opensearch_port" >> "$GITHUB_OUTPUT"
-          echo "qdrant_port=$qdrant_port" >> "$GITHUB_OUTPUT"
+          {
+            echo "compose_file=$compose_file"
+            echo "env_file=$env_file"
+            echo "project=agentsorch-governed-benchmark-${GITHUB_RUN_ID}"
+            echo "opensearch_port=$opensearch_port"
+            echo "qdrant_port=$qdrant_port"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Start pinned isolated Solr
         if: steps.plan.outputs.requires_solr == 'true'
@@ -405,12 +397,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$GITHUB_WORKSPACE/.artifacts/benchmark-executor"
+          umask 077
+          evidence_root="${XDG_STATE_HOME:-$HOME/.local/state}/agentsorch/benchmark-executor/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT"
+          mkdir -p "$evidence_root"
+          echo "BENCHMARK_EVIDENCE_ROOT=$evidence_root" >> "$GITHUB_ENV"
           python -m benchmarks.executor.cli run \
             --manifest "$MANIFEST_PATH" \
             --repository-sha "$BENCHMARK_SHA" \
-            --evidence-dir "$GITHUB_WORKSPACE/.artifacts/benchmark-executor" \
-            | tee "$RUNNER_TEMP/benchmark-execution.json"
+            --evidence-dir "$evidence_root" > "$evidence_root/execution.json" 2> "$evidence_root/execution.stderr"
 
       - name: Publish benchmark summary
         if: always()
@@ -421,8 +415,8 @@ jobs:
           import os
           from pathlib import Path
 
-          root = Path(os.environ["GITHUB_WORKSPACE"]) / ".artifacts" / "benchmark-executor"
-          evidence_files = sorted(root.glob("*/evidence.json"))
+          evidence_root = os.environ.get("BENCHMARK_EVIDENCE_ROOT")
+          evidence_files = sorted(Path(evidence_root).glob("*/evidence.json")) if evidence_root else []
           summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
           if not evidence_files:
               summary.write_text("## Governed benchmark\n\nNo evidence envelope was produced.\n", encoding="utf-8")
@@ -445,11 +439,11 @@ jobs:
           PY
 
       - name: Upload benchmark evidence
-        if: always()
+        if: always() && github.event.repository.private && env.BENCHMARK_EVIDENCE_ROOT != ''
         uses: actions/upload-artifact@v4
         with:
           name: benchmark-${{ steps.plan.outputs.benchmark_id }}-${{ github.run_id }}
-          path: .artifacts/benchmark-executor/**
+          path: ${{ env.BENCHMARK_EVIDENCE_ROOT }}/
           if-no-files-found: warn
           retention-days: 30
 
