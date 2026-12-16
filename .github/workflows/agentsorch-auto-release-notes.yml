@@ -6,50 +6,28 @@ name: AgentsOrch Auto Release Notes
     paths-ignore:
     - release-notes/latest.md
   workflow_dispatch:
-    inputs:
-      runner_mode:
-        description: Runner mode
-        required: false
-        default: default
-        type: choice
-        options:
-        - default
-        - self-force
-        - self
-        - self-skip
+
 permissions:
   contents: write
   pull-requests: write
 jobs:
-  route-runner:
-    uses: ./.github/workflows/runner-routing.yml
-    with:
-      runner_mode: ${{ github.event.inputs.runner_mode || 'default' }}
-      has_self_force: ${{ contains(github.event.pull_request.labels.*.name, 'Self
-        --force') }}
-      has_self: ${{ contains(github.event.pull_request.labels.*.name, 'Self') }}
-      has_self_skip: ${{ contains(github.event.pull_request.labels.*.name, 'Self --skip')
-        }}
-    secrets: inherit
   generate:
     if: ${{ github.actor != 'github-actions[bot]' }}
-    runs-on: ${{ fromJSON(needs.route-runner.outputs.runs_on) }}
+    runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v5
       with:
         fetch-depth: 0
     - name: Show selected runner
       shell: bash
-      run: 'echo "Selected mode: ${{ needs.route-runner.outputs.mode }}"
-
+      run: |
         echo "Runner: ${{ runner.name }}"
-
-        echo "OS: ${{ runner.os }}"'
+        echo "OS: ${{ runner.os }}"
     - name: Build release notes
       shell: bash
       run: "set -euo pipefail\nLAST_TAG=\"$(git describe --tags --abbrev=0 2>/dev/null\
         \ || true)\"\nif [ -n \"$LAST_TAG\" ]; then RANGE=\"${LAST_TAG}..HEAD\"; else\
-        \ RANGE=\"HEAD\"; fi\nCHANGELOG=\"$(git log ${RANGE} --pretty=format:'- %s\
+        \ RANGE=\"HEAD\"; fi\nCHANGELOG=\"$(git log \"${RANGE}\" --pretty=format:'- %s\
         \ (%h)' --no-merges -n 120)\"\nif [ -z \"${CHANGELOG}\" ]; then CHANGELOG='-\
         \ Atualizacoes menores'; fi\nmkdir -p release-notes\nNOW_UTC=\"$(date -u +'%Y-%m-%d\
         \ %H:%M:%S UTC')\"\n{\n  echo '# Release Notes'\n  echo\n  echo \"- generated_at:\
@@ -122,4 +100,3 @@ jobs:
         draft: true
         labels: automation
         delete-branch: true
-    needs: route-runner

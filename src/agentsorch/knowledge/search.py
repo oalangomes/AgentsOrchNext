@@ -18,14 +18,6 @@ from agentsorch.context.resolution import (
     QueryMatchEvidence,
 )
 from agentsorch.context.query.planning import QuerySignal
-from agentsorch.knowledge.reranking import RerankingConfigurationError
-from agentsorch.knowledge.reranking_query import RerankQuerySerializer
-from agentsorch.knowledge.reranking_runtime import (
-    RerankScorerUnavailableError,
-    RerankingApplicationError,
-    apply_reranking,
-    get_rerank_scorer,
-)
 from agentsorch.knowledge.retrieval import (
     RetrievalBackendCapabilities,
     RetrievalConfig,
@@ -342,12 +334,20 @@ class KnowledgeSearchProvider:
                                 "owner": "post_acquisition",
                             },
                         )
-                    rerank_scorer = get_rerank_scorer(scorer_id, scorer_version)
+                    # Legacy in-tree reranking is compatibility-only; loading
+                    # FetchCore serving must not import its kernel eagerly.
+                    from agentsorch.knowledge.reranking_runtime import (
+                        RerankScorerUnavailableError,
+                        get_rerank_scorer,
+                    )
+
+                    try:
+                        rerank_scorer = get_rerank_scorer(scorer_id, scorer_version)
+                    except RerankScorerUnavailableError as exc:
+                        raise ContextProviderError(
+                            str(exc), category=exc.category, metadata=exc.metadata
+                        ) from exc
         except RetrievalConfigurationError as exc:
-            raise ContextProviderError(
-                str(exc), category=exc.category, metadata=exc.metadata
-            ) from exc
-        except RerankScorerUnavailableError as exc:
             raise ContextProviderError(
                 str(exc), category=exc.category, metadata=exc.metadata
             ) from exc
@@ -433,6 +433,13 @@ class KnowledgeSearchProvider:
         candidates = candidate_pool
         reranking_metadata: dict[str, object] | None = None
         if retrieval is not None and retrieval.reranking.enabled and rerank_scorer is not None:
+            from agentsorch.knowledge.reranking import RerankingConfigurationError
+            from agentsorch.knowledge.reranking_query import RerankQuerySerializer
+            from agentsorch.knowledge.reranking_runtime import (
+                RerankingApplicationError,
+                apply_reranking,
+            )
+
             try:
                 query_serialization = RerankQuerySerializer().serialize(
                     exact_terms=intent.exact_terms,

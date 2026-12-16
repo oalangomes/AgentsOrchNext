@@ -2,41 +2,19 @@ name: Repository guidance guardrails
 
 on:
   workflow_dispatch:
-    inputs:
-      runner_mode:
-        description: Runner mode
-        required: false
-        default: default
-        type: choice
-        options:
-          - default
-          - self-force
-          - self
-          - self-skip
 
 permissions:
   contents: read
 
 jobs:
-  route-runner:
-    uses: ./.github/workflows/runner-routing.yml
-    with:
-      runner_mode: ${{ github.event.inputs.runner_mode || 'default' }}
-      has_self_force: 'false'
-      has_self: 'false'
-      has_self_skip: 'false'
-    secrets: inherit
-
   guidance:
-    needs: route-runner
-    runs-on: ${{ fromJSON(needs.route-runner.outputs.runs_on) }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - name: Show selected runner
         shell: bash
         run: |
-          echo "Selected mode: ${{ needs.route-runner.outputs.mode }}"
           echo "Runner: ${{ runner.name }}"
           echo "OS: ${{ runner.os }}"
       - uses: actions/setup-python@v6

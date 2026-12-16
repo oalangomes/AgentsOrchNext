@@ -257,6 +257,10 @@ measures separately:
 - Developer cost versus total governed lifecycle cost;
 - auditability and reproducibility.
 
+The [Benchmark 006 Product Gate preflight](benchmarks/006/product-gate/README.md)
+checks the frozen Developer identity, direct/governed comparability and
+reviewed execution evidence offline.
+
 A benchmark is a measurement gate, not a source of production rules. Repository,
 domain or benchmark-specific ranking hacks are explicitly outside the intended
 architecture.
@@ -338,6 +342,14 @@ Pull-request CI remains the authoritative full-suite, branch-coverage, package
 and integration gate. Use `python scripts/local_validation.py full` only when
 the active task explicitly requires local full evidence, when reproducing CI, or
 when CI is unavailable.
+
+Routine CI and repository automation run on GitHub-hosted `ubuntu-latest`.
+CI runs real Solr integration when required by the change. The main-branch
+and manual CI paths also run Solr. OpenSearch and Qdrant integrations use the
+opt-in `opensearch_integration` and `qdrant_integration` pytest markers with
+the corresponding local service. Only the
+[governed benchmark executor](benchmarks/executor/README.md) uses a self-hosted
+runner for access to its frozen local corpus and, when needed, Ollama.
 
 Material changes should follow the repository-owned engineering harness and
 architecture guidance in `AGENTS.md`, `CODEX_RULES.md` and the applicable exec

@@ -23,23 +23,23 @@ def _definition() -> CoderDefinition:
 
 
 def _envelope(*, mutable: bool = False, shell: bool = False) -> ExecutionContextEnvelope:
-    common = dict(
-        execution_id="execution-opencode",
-        demand_id="demand-opencode",
-        lifecycle_instance_id="lifecycle-opencode",
-        stage_instance_id="stage-opencode",
-        run_id="run-opencode",
-        base_state_version=1,
-        base_state_checksum="sha256:state",
-        objective="Perform governed work",
-        capability_grants=("artifact-authoring",),
-        expected_artifact_contracts=(ArtifactContract(id="report", version=1),),
-        role_profile_ref="developer",
-        role_profile_version=2,
-        context_view_ref="context-view",
-        context_view_checksum="sha256:context-view",
-        effective_discovery="restricted" if mutable else "guided",
-        effective_permissions={
+    common = {
+        "execution_id": "execution-opencode",
+        "demand_id": "demand-opencode",
+        "lifecycle_instance_id": "lifecycle-opencode",
+        "stage_instance_id": "stage-opencode",
+        "run_id": "run-opencode",
+        "base_state_version": 1,
+        "base_state_checksum": "sha256:state",
+        "objective": "Perform governed work",
+        "capability_grants": ("artifact-authoring",),
+        "expected_artifact_contracts": (ArtifactContract(id="report", version=1),),
+        "role_profile_ref": "developer",
+        "role_profile_version": 2,
+        "context_view_ref": "context-view",
+        "context_view_checksum": "sha256:context-view",
+        "effective_discovery": "restricted" if mutable else "guided",
+        "effective_permissions": {
             "workspace_read": True,
             "workspace_write": mutable,
             "shell": shell,
@@ -51,7 +51,7 @@ def _envelope(*, mutable: bool = False, shell: bool = False) -> ExecutionContext
             "persistent_sessions": False,
             "subagents": False,
         },
-    )
+    }
     if mutable:
         common.update(
             scope_ref="unit-a",
