@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import yaml
 
 from benchmarks.executor.core import (
     BenchmarkManifestError,
@@ -218,15 +219,29 @@ def test_missing_corpus_produces_failed_evidence_envelope(tmp_path: Path) -> Non
     assert len(evidence_files) == 1
 
 
-def test_workflow_dispatch_requires_explicit_exact_sha_and_no_secret_inheritance() -> None:
+def test_local_benchmark_requires_manual_dispatch_and_a_trusted_exact_sha() -> None:
     workflow = (
         Path(__file__).resolve().parents[1] / ".github" / "workflows" / "benchmark.yml"
     ).read_text(encoding="utf-8")
+    config = yaml.load(workflow, Loader=yaml.BaseLoader)
 
-    assert "repository_sha:" in workflow
-    assert "DISPATCH_SHA: ${{ inputs.repository_sha || '' }}" in workflow
-    assert 'benchmark_sha="$DISPATCH_SHA"' in workflow
-    assert "Benchmark SHA must be an exact full commit SHA." in workflow
+    assert set(config["on"]) == {"workflow_dispatch"}
+    sha_input = config["on"]["workflow_dispatch"]["inputs"]["repository_sha"]
+    assert sha_input["required"] == "true"
+    preflight = config["jobs"]["preflight"]
+    assert preflight["runs-on"] == "ubuntu-latest"
+    trust = next(step for step in preflight["steps"] if step.get("id") == "trust")
+    assert trust["env"]["DISPATCH_SHA"] == "${{ inputs.repository_sha }}"
+    assert 'benchmark_sha="$DISPATCH_SHA"' in trust["run"]
+    assert 'refs/heads/$DEFAULT_BRANCH' in trust["run"]
+    assert "Benchmark SHA must be an exact full commit SHA." in trust["run"]
+    assert 'git merge-base --is-ancestor "$BENCHMARK_SHA" HEAD' in workflow
+
+    execute = config["jobs"]["execute"]
+    assert execute["needs"] == "preflight"
+    assert "self-hosted" in execute["runs-on"]
+    upload = next(step for step in execute["steps"] if step["name"] == "Upload benchmark evidence")
+    assert "github.event.repository.private" in upload["if"]
     assert "secrets: inherit" not in workflow
 
 
