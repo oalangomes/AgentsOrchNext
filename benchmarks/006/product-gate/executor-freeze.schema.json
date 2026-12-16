@@ -1,0 +1,239 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Product Gate executor freeze v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "status"],
+  "properties": {
+    "schema_version": {"const": 1, "type": "integer"},
+    "agentsorch_revision": {"$ref": "#/$defs/revision"},
+    "target_baseline": {"$ref": "#/$defs/revision"},
+    "frozen_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d+)?(?:Z|[+-]\\d\\d:\\d\\d)$",
+      "not": {"pattern": "\\s"}
+    },
+    "direct_baseline_mode": {"const": "standalone-cli"},
+    "direct_developer": {"$ref": "#/$defs/identity_fields"},
+    "governed_developer": {"$ref": "#/$defs/identity_fields"},
+    "governed_bindings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "technical-discovery": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+        "implementation-design": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+        "implementation": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+        "quality-assurance": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"}
+      }
+    },
+    "evidence_refs": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "maxLength": 71}
+    },
+    "status": {"enum": ["DRAFT", "FROZEN"]},
+    "permission_differences": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "workspace_read": {"type": "string", "pattern": "^\\S(?:.*\\S)?$"},
+        "workspace_write": {"type": "string", "pattern": "^\\S(?:.*\\S)?$"},
+        "shell": {"type": "string", "pattern": "^\\S(?:.*\\S)?$"},
+        "network": {"type": "string", "pattern": "^\\S(?:.*\\S)?$"},
+        "direct_web_tools": {"type": "string", "pattern": "^\\S(?:.*\\S)?$"},
+        "external_directories": {"type": "string", "pattern": "^\\S(?:.*\\S)?$"},
+        "plugins": {"type": "string", "pattern": "^\\S(?:.*\\S)?$"},
+        "mcp": {"type": "string", "pattern": "^\\S(?:.*\\S)?$"},
+        "persistent_sessions": {"type": "string", "pattern": "^\\S(?:.*\\S)?$"},
+        "subagents": {"type": "string", "pattern": "^\\S(?:.*\\S)?$"}
+      }
+    }
+  },
+  "$defs": {
+    "revision": {"type": "string", "pattern": "^[0-9a-f]{40}$", "minLength": 40, "maxLength": 40},
+    "identity": {
+      "allOf": [
+        {"$ref": "#/$defs/identity_fields"},
+        {
+          "required": [
+            "executor_id", "adapter", "compatibility_profile", "command", "version",
+            "executable_sha256", "provider_model", "options", "timeout_seconds",
+            "max_context_tokens", "executor_family", "executable_path",
+            "configuration_sha256", "prompt_transport", "permissions"
+          ]
+        }
+      ]
+    },
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "minLength": 64, "maxLength": 64},
+    "identity_fields": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "executor_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+        "adapter": {"type": "string", "pattern": "\\S"},
+        "compatibility_profile": {"type": "string", "pattern": "\\S"},
+        "command": {"type": "string", "pattern": "\\S"},
+        "version": {"type": "string", "pattern": "\\S"},
+        "executable_sha256": {"$ref": "#/$defs/sha256"},
+        "provider_model": {
+          "type": "string",
+          "pattern": "^[^/\\s]+/[^/\\s]+(?:/[^/\\s]+)*$",
+          "not": {"pattern": "\\s"}
+        },
+        "options": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sandbox"],
+          "properties": {
+            "sandbox": {"enum": ["read-only", "workspace-write"]},
+            "reasoning_effort": {"type": "string", "pattern": "^\\S(?:.*\\S)?$"},
+            "variant": {"type": "string", "pattern": "^\\S(?:.*\\S)?$"}
+          }
+        },
+        "timeout_seconds": {"type": "integer", "minimum": 1},
+        "max_context_tokens": {"type": "integer", "minimum": 1},
+        "executor_family": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+        "executable_path": {"type": "string", "pattern": "^\\S(?:.*\\S)?$"},
+        "configuration_sha256": {"$ref": "#/$defs/sha256"},
+        "prompt_transport": {"const": "stdin"},
+        "permissions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "workspace_read", "workspace_write", "shell", "network", "direct_web_tools",
+            "external_directories", "plugins", "mcp", "persistent_sessions", "subagents"
+          ],
+          "properties": {
+            "workspace_read": {"type": "boolean"},
+            "workspace_write": {"type": "boolean"},
+            "shell": {"type": "boolean"},
+            "network": {"type": "boolean"},
+            "direct_web_tools": {"type": "boolean"},
+            "external_directories": {"type": "boolean"},
+            "plugins": {"type": "boolean"},
+            "mcp": {"type": "boolean"},
+            "persistent_sessions": {"type": "boolean"},
+            "subagents": {"type": "boolean"}
+          }
+        }
+      }
+    },
+    "observed_stage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "binding_ref", "binding_availability", "identity", "execution_boundary",
+        "execution_id", "envelope_sha256", "result_sha256", "process_exit_code",
+        "result_status", "receipt_ref", "receipt_sha256"
+      ],
+      "properties": {
+        "binding_ref": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+        "binding_availability": {"type": "object", "additionalProperties": {"type": "boolean"}},
+        "identity": {"$ref": "#/$defs/identity"},
+        "execution_boundary": {"enum": ["lifecycle-read-only", "lifecycle-mutable-staging"]},
+        "execution_id": {"type": "string", "pattern": "^\\S(?:.*\\S)?$"},
+        "envelope_sha256": {"$ref": "#/$defs/sha256"},
+        "result_sha256": {"$ref": "#/$defs/sha256"},
+        "process_exit_code": {"type": "integer", "const": 0},
+        "result_status": {"const": "succeeded"},
+        "receipt_ref": {"type": "string", "pattern": "^\\S(?:.*\\S)?$"},
+        "receipt_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "reviewed_evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version", "host", "agentsorch_revision", "target_baseline", "observed_at",
+        "doctor", "direct", "stages"
+      ],
+      "properties": {
+        "schema_version": {"type": "integer", "const": 1},
+        "host": {"type": "string", "pattern": "^\\S(?:.*\\S)?$"},
+        "agentsorch_revision": {"$ref": "#/$defs/revision"},
+        "target_baseline": {"$ref": "#/$defs/revision"},
+        "observed_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d+)?(?:Z|[+-]\\d\\d:\\d\\d)$",
+          "not": {"pattern": "\\s"}
+        },
+        "doctor": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "executable_path", "executable_sha256", "installed_version",
+              "compatibility_profile", "governed_execution_supported",
+              "project_configuration_isolated", "safe_prompt_transport", "structured_output",
+              "receipt_ref"
+            ],
+            "properties": {
+              "executable_path": {"type": "string", "pattern": "^\\S(?:.*\\S)?$"},
+              "executable_sha256": {"$ref": "#/$defs/sha256"},
+              "installed_version": {"type": "string", "pattern": "^\\S(?:.*\\S)?$"},
+              "compatibility_profile": {"type": "string", "pattern": "^\\S(?:.*\\S)?$"},
+              "governed_execution_supported": {"const": true},
+              "project_configuration_isolated": {"const": true},
+              "safe_prompt_transport": {"const": "stdin"},
+              "structured_output": {"const": "json-events"},
+              "receipt_ref": {"type": "string", "pattern": "^\\S(?:.*\\S)?$"}
+            }
+          }
+        },
+        "direct": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["identity", "mode", "process_exit_code", "receipt_ref"],
+          "properties": {
+            "identity": {"$ref": "#/$defs/identity"},
+            "mode": {"const": "standalone-cli"},
+            "process_exit_code": {"type": "integer", "const": 0},
+            "receipt_ref": {"type": "string", "pattern": "^\\S(?:.*\\S)?$"}
+          }
+        },
+        "stages": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {
+            "technical-discovery": {"$ref": "#/$defs/observed_stage"},
+            "implementation-design": {"$ref": "#/$defs/observed_stage"},
+            "implementation": {"$ref": "#/$defs/observed_stage"},
+            "quality-assurance": {"$ref": "#/$defs/observed_stage"}
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"status": {"const": "FROZEN"}}},
+      "then": {
+        "required": [
+          "agentsorch_revision", "target_baseline", "frozen_at", "direct_baseline_mode",
+          "direct_developer", "governed_developer", "governed_bindings", "evidence_refs",
+          "permission_differences"
+        ],
+        "properties": {
+          "direct_developer": {"$ref": "#/$defs/identity"},
+          "governed_developer": {"$ref": "#/$defs/identity"},
+          "governed_bindings": {
+            "required": [
+              "technical-discovery", "implementation-design", "implementation",
+              "quality-assurance"
+            ]
+          }
+        }
+      },
+      "else": {"not": {"required": ["frozen_at"]}}
+    }
+  ]
+}

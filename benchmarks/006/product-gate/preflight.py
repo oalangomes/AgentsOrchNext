@@ -8,14 +8,24 @@ lifecycle, executor, retrieval provider, index operation, or benchmark arm.
 from __future__ import annotations
 
 import argparse
-import ast
+import hashlib
 import json
+import os
+import re
 import shutil
-import subprocess
+import socket
 import sys
 from dataclasses import asdict, dataclass
+from datetime import datetime
+from itertools import pairwise
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
+
+from dulwich import porcelain
+from dulwich.index import get_unstaged_changes
+from dulwich.objects import Commit
+from dulwich.repo import Repo
+from jsonschema import Draft202012Validator
 
 
 sys.dont_write_bytecode = True
@@ -28,18 +38,20 @@ STAGE_IDS = (
     "quality-assurance",
 )
 COGNITIVE_CHECK_IDS = {
-    "technical-discovery": "technical_discovery_real_executor",
-    "implementation-design": "implementation_design_real_executor",
-    "implementation": "implementation_real_codex",
-    "quality-assurance": "quality_assurance_real_executor",
+    stage_id: f"{stage_id.replace('-', '_')}_selected_executor_ready" for stage_id in STAGE_IDS
 }
+
+# Benchmark admission policy for the Developer treatment and supported offline checks.
+DEVELOPER_FAMILY = "opencode"
+ADAPTER_SURFACES = {"opencode-cli": ("opencode", "1.18.35", {"sandbox"})}
+PRODUCT_GATE = Path("benchmarks/006/product-gate")
+JsonObject = dict[str, Any]
 GENERIC_SEAM_CHECK_IDS = {
     stage_id: f"{stage_id.replace('-', '_')}_generic_lifecycle_executor_seam"
     for stage_id in STAGE_IDS
 }
 PROCESS_EXECUTOR_CHECK_IDS = {
-    stage_id: f"{stage_id.replace('-', '_')}_process_backed_executor"
-    for stage_id in STAGE_IDS
+    stage_id: f"{stage_id.replace('-', '_')}_process_backed_executor" for stage_id in STAGE_IDS
 }
 
 
@@ -70,7 +82,9 @@ class StageAudit:
     fake_only: bool
     generic_lifecycle_executor_path_exists: bool
     real_process_backed_executor_available: bool
-    real_codex_runnable: bool
+    selected_binding_ref: str | None
+    selected_executor_id: str | None
+    selected_executor_ready: bool
     classification: Readiness
     blockers: tuple[str, ...]
 
@@ -96,6 +110,7 @@ class PreflightReport:
     target_repository: str
     checks: tuple[Check, ...]
     stages: tuple[StageAudit, ...]
+    retrieval_diagnostics: tuple[Check, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
         """Return the report without environment-dependent object types."""
@@ -109,6 +124,7 @@ class PreflightReport:
             "target_repository": self.target_repository,
             "checks": [item.to_mapping() for item in self.checks],
             "stages": [item.to_mapping() for item in self.stages],
+            "retrieval_diagnostics": [item.to_mapping() for item in self.retrieval_diagnostics],
         }
 
 
@@ -126,69 +142,17 @@ def _check(
     )
 
 
-def _git(repository: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
-    """Run one explicitly read-only Git inspection command."""
-
-    return subprocess.run(
-        ("git", "-C", str(repository), *arguments),
-        capture_output=True,
-        text=True,
-        timeout=15,
-        check=False,
-    )
-
-
-def _git_repository(path: Path) -> bool:
-    if not path.is_dir():
-        return False
-    result = _git(path, "rev-parse", "--is-inside-work-tree")
-    return result.returncode == 0 and result.stdout.strip() == "true"
-
-
 def _ground_truth(root: Path) -> tuple[dict[str, object] | None, str]:
     path = root / "benchmarks" / "006" / "ground-truth.json"
     if not path.is_file():
         return None, f"missing {path}"
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         return None, f"invalid ground truth: {exc}"
     if not isinstance(value, dict):
         return None, "ground truth must be a JSON object"
     return {str(key): item for key, item in value.items()}, str(path)
-
-
-def _coder_settings(root: Path, model_override: str | None) -> tuple[dict[str, object], list[str]]:
-    path = root / "src" / "agentsorch" / "defaults" / "executors" / "codex.json"
-    value = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(value, dict):
-        raise ValueError("Codex executor definition must be an object")
-    defaults = value.get("defaults")
-    allowed = value.get("allowed_options")
-    if not isinstance(defaults, dict) or not isinstance(allowed, dict):
-        raise ValueError("Codex executor defaults/allowed_options are malformed")
-    model = model_override or value.get("default_model") or defaults.get("model")
-    settings: dict[str, object] = {
-        "model": model,
-        "reasoning_effort": defaults.get("reasoning_effort"),
-        "max_context_tokens": defaults.get("max_context_tokens"),
-        "sandbox": defaults.get("sandbox"),
-        "timeout_seconds": defaults.get("timeout_seconds"),
-    }
-    errors: list[str] = []
-    for name, item in settings.items():
-        if item is None or isinstance(item, str) and not item.strip():
-            errors.append(f"{name} is not concrete")
-    for name in ("reasoning_effort", "sandbox", "model"):
-        choices = allowed.get(name, [])
-        selected = settings[name]
-        if choices and selected not in choices:
-            errors.append(f"{name}={selected!r} is not allowed")
-    for name in ("max_context_tokens", "timeout_seconds"):
-        selected = settings[name]
-        if not isinstance(selected, int) or isinstance(selected, bool) or selected < 1:
-            errors.append(f"{name} must be a positive integer")
-    return settings, errors
 
 
 def _provider_checks(root: Path) -> tuple[Check, Check]:
@@ -197,18 +161,11 @@ def _provider_checks(root: Path) -> tuple[Check, Check]:
     try:
         local = json.loads(local_path.read_text(encoding="utf-8"))
         defaults = json.loads(
-            (root / "src" / "agentsorch" / "defaults" / "config.json").read_text(
-                encoding="utf-8"
-            )
+            (root / "src" / "agentsorch" / "defaults" / "config.json").read_text(encoding="utf-8")
         )
         developer = json.loads(
             (
-                root
-                / "src"
-                / "agentsorch"
-                / "defaults"
-                / "context-profiles"
-                / "developer.json"
+                root / "src" / "agentsorch" / "defaults" / "context-profiles" / "developer.json"
             ).read_text(encoding="utf-8")
         )
         local_settings = local["settings"]
@@ -226,7 +183,7 @@ def _provider_checks(root: Path) -> tuple[Check, Check]:
         local_detail = (
             f"{local_path}: enabled and selected LocalSemantic repository-source provider"
         )
-    except (OSError, KeyError, TypeError, json.JSONDecodeError) as exc:
+    except (OSError, KeyError, AttributeError, TypeError, ValueError) as exc:
         local_ok = False
         local_detail = f"LocalSemantic configuration invalid: {exc}"
 
@@ -260,279 +217,662 @@ def _provider_checks(root: Path) -> tuple[Check, Check]:
 
 
 def _add_source_path(root: Path) -> None:
-    source = str(root / "src")
-    if source not in sys.path:
-        sys.path.insert(0, source)
+    source = root / "src"
+    expected = source / "agentsorch" / "__init__.py"
+    if not expected.is_file():
+        raise ValueError(f"AgentsOrch sources unavailable: {expected}")
+    if str(source) not in sys.path:
+        sys.path.insert(0, str(source))
+
+    import agentsorch
+
+    if agentsorch.__file__ is None or Path(agentsorch.__file__).resolve() != expected.resolve():
+        raise ValueError("loaded AgentsOrch package differs from the audited checkout")
 
 
-def _process_lifecycle_executor_implementations(root: Path) -> tuple[str, ...]:
-    """Find public process-adapter-backed Envelope executors without importing modules."""
-
-    found: list[str] = []
-    source_root = root / "src" / "agentsorch"
-    for path in source_root.rglob("*.py"):
-        try:
-            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        except (OSError, SyntaxError):
-            continue
-        for node in tree.body:
-            if not isinstance(node, ast.ClassDef):
-                continue
-            bases = {ast.unparse(base) for base in node.bases}
-            if any(base.endswith("Protocol") for base in bases):
-                continue
-            if node.name.startswith("_") or "Fake" in node.name:
-                continue
-            referenced_names = {
-                item.id for item in ast.walk(node) if isinstance(item, ast.Name)
-            }
-            if not referenced_names.intersection(
-                {
-                    "CoderAdapter",
-                    "CoderDefinition",
-                    "CoderInvocation",
-                    "MechanicalInvocation",
-                    "get_coder_adapter",
-                }
-            ):
-                continue
-            for member in node.body:
-                if not isinstance(member, ast.FunctionDef) or member.name != "execute":
-                    continue
-                if len(member.args.args) < 2:
-                    continue
-                annotation = member.args.args[1].annotation
-                if annotation is not None and ast.unparse(annotation).endswith(
-                    "ExecutionContextEnvelope"
-                ):
-                    found.append(f"{path.relative_to(root)}:{node.name}")
-    return tuple(sorted(found))
-
-
-def _stage_audits(root: Path) -> tuple[tuple[StageAudit, ...], tuple[Check, ...]]:
-    _add_source_path(root)
-    from agentsorch.lifecycle.configured import LifecycleConfigurationCatalog
-
-    pack = root / "docs" / "reference-packs" / "new-project-v1"
-    catalog = LifecycleConfigurationCatalog.from_reference_pack(
-        pack,
-        executable_stage_refs=STAGE_IDS,
-    )
-    expected_transitions = {
-        "technical-discovery": "implementation-design",
-        "implementation-design": "implementation",
-        "implementation": "quality-assurance",
-    }
-    for source_stage, target_stage in expected_transitions.items():
-        transition = catalog.lifecycle.transition_for(source_stage, "completed")
-        if transition.target_stage_id != target_stage:
-            raise ValueError(
-                f"configured lifecycle transition mismatch: {source_stage}->{target_stage}"
+def _repository_checks(root: Path, target: Path, baseline: str) -> tuple[str, tuple[Check, ...]]:
+    target_exists = baseline_exists = clean = False
+    revision = ""
+    baseline_detail = f"target commit {baseline or '<missing>'} is unavailable"
+    try:
+        with Repo(str(target)) as repository:
+            target_exists = not repository.bare
+            if target_exists and re.fullmatch(r"[0-9a-f]{40}", baseline):
+                baseline_exists = isinstance(repository[baseline.encode("ascii")], Commit)
+                if baseline_exists:
+                    baseline_detail = f"target commit {baseline} is present"
+    except Exception as exc:  # noqa: BLE001 - unreadable Git metadata cannot prove a baseline
+        baseline_detail = f"target baseline unavailable: {exc}"
+    clean_detail = f"checkout status unavailable: {root}"
+    try:
+        with Repo(str(root)) as repository:
+            head = repository.head()
+            if repository.bare or not isinstance(repository[head], Commit):
+                raise ValueError("expected a working tree with a commit at HEAD")
+            revision = head.decode("ascii")
+            # Read raw working-tree content without invoking Git normalization filters.
+            index = repository.open_index()
+            clean = not (
+                any(porcelain.get_tree_changes(repository, index).values())
+                or any(get_unstaged_changes(index, repository.path))
+                or any(
+                    porcelain.get_untracked_paths(
+                        repository.path,
+                        repository.path,
+                        index,
+                        exclude_ignored=True,
+                        untracked_files="all",
+                        repo=repository,
+                    )
+                )
             )
-    mutable_source = (
-        root / "src" / "agentsorch" / "lifecycle" / "mutable_execution.py"
-    ).read_text(encoding="utf-8")
-    configured_source = (
-        root / "src" / "agentsorch" / "lifecycle" / "configured.py"
-    ).read_text(encoding="utf-8")
-    fake_type_enforced = (
-        "type(executor) is not DeterministicMutableFake" in mutable_source
-        and "only_deterministic_mutable_fake_supported" in mutable_source
-        and "not isinstance(executor, DeterministicMutableFake)" in configured_source
+            clean_detail = f"checkout is {'clean' if clean else 'dirty'}: {root}"
+    except Exception as exc:  # noqa: BLE001 - unreadable Git metadata cannot prove cleanliness
+        clean_detail = f"checkout status unavailable: {exc}"
+
+    return revision, (
+        _check("neurotrack_repository_exists", target_exists, "BENCHMARK_ONLY_GAP", str(target)),
+        _check(
+            "frozen_baseline_exists",
+            baseline_exists,
+            "BENCHMARK_ONLY_GAP",
+            baseline_detail,
+        ),
+        _check("agentsorch_checkout_clean", clean, "BENCHMARK_ONLY_GAP", clean_detail),
     )
-    mutable_external_seam = all(
-        marker in mutable_source
-        for marker in (
-            "StagingWorkspaceExecutor",
-            "execute_in_workspace",
-            "staging_workspace(read_scope=coordinates.read_scope)",
-            "recover_staged_mutable_execution",
+
+
+def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON object member")
+        result[key] = value
+    return result
+
+
+def _read_json(raw: bytes) -> JsonObject:
+    value = json.loads(raw, object_pairs_hook=_unique_object)
+    if not isinstance(value, dict):
+        raise ValueError("expected a JSON object")
+    return value
+
+
+def _validate(value: JsonObject, schema: JsonObject) -> None:
+    validator = Draft202012Validator(schema, format_checker=Draft202012Validator.FORMAT_CHECKER)
+    error = next(validator.iter_errors(value), None)
+    if error is not None:
+        location = ".".join(str(item) for item in error.absolute_path) or "document"
+        raise ValueError(f"invalid {location}: {error.validator}")
+
+
+def _identity_differences(manifest: JsonObject) -> list[str]:
+    direct = manifest["direct_developer"]
+    governed = manifest["governed_developer"]
+    differences = [key for key in governed if key != "permissions" and direct[key] != governed[key]]
+    changed_permissions = {
+        key
+        for key in governed["permissions"]
+        if direct["permissions"][key] != governed["permissions"][key]
+    }
+    if changed_permissions != manifest["permission_differences"].keys():
+        differences.append("permissions (observed differences must have exact treatment rationale)")
+    return sorted(differences)
+
+
+def _definition_error(root: Path, identity: JsonObject, *, developer: bool) -> str | None:
+    try:
+        _add_source_path(root)
+    except (ImportError, OSError, ValueError) as exc:
+        return str(exc)
+    from agentsorch.execution.adapters import CoderAdapterError, get_coder_adapter
+    from agentsorch.models import CoderDefinition
+
+    executor_id = identity["executor_id"]
+    try:
+        definitions = root / "src" / "agentsorch" / "defaults" / "executors"
+        raw = _read_json((definitions / f"{executor_id}.json").read_bytes())
+        definition = CoderDefinition.from_mapping(executor_id, raw)
+        if identity["adapter"] != definition.adapter:
+            raise ValueError("adapter differs from the selected executor definition")
+        adapter = get_coder_adapter(definition.adapter)
+        if not callable(getattr(adapter, "build_lifecycle_invocation", None)):
+            raise ValueError("adapter cannot build a lifecycle process invocation")
+        if not callable(getattr(adapter, "run", None)):
+            raise ValueError("adapter does not expose the lifecycle process contract")
+        surface = ADAPTER_SURFACES.get(definition.adapter)
+        if surface is None or identity["executor_family"] != surface[0]:
+            raise ValueError("executor family has no supported Product Gate adapter surface")
+        if developer and identity["executor_family"] != DEVELOPER_FAMILY:
+            raise ValueError("Product Gate requires the selected Developer family")
+        command = identity["command"]
+        if command != definition.command and not Path(command).is_absolute():
+            raise ValueError("executable override must use an absolute command")
+        if definition.environment:
+            raise ValueError(
+                "executor definition contains environment overrides outside the freeze"
+            )
+    except (OSError, ValueError, CoderAdapterError) as exc:
+        return f"{executor_id}: {exc}"
+    return None
+
+
+def _option_error(identity: JsonObject, root: Path) -> str | None:
+    from agentsorch.models import CoderDefinition
+
+    executor_id = identity["executor_id"]
+    path = root / "src" / "agentsorch" / "defaults" / "executors" / f"{executor_id}.json"
+    try:
+        definition = CoderDefinition.from_mapping(executor_id, _read_json(path.read_bytes()))
+        _, _, supported_options = ADAPTER_SURFACES[definition.adapter]
+        unknown = identity["options"].keys() - supported_options
+        if unknown:
+            raise ValueError(f"unconsumed adapter options: {', '.join(sorted(unknown))}")
+        definition.validate_option("model", identity["provider_model"])
+        for name, value in identity["options"].items():
+            definition.validate_option(name, value)
+    except (OSError, ValueError, KeyError) as exc:
+        return str(exc)
+    return None
+
+
+def _binary_identity(identity: JsonObject) -> tuple[bool, bool]:
+    try:
+        command = identity.get("command", "")
+        resolved = shutil.which(command) if command else None
+        if resolved is None:
+            return False, False
+        executable = Path(resolved).resolve(strict=True)
+        if not executable.is_file() or not os.access(executable, os.X_OK):
+            return False, False
+        if str(executable) != identity.get("executable_path"):
+            return True, False
+        with executable.open("rb") as stream:
+            return True, hashlib.file_digest(stream, "sha256").hexdigest() == identity.get(
+                "executable_sha256"
+            )
+    except (OSError, RuntimeError, ValueError):
+        return False, False
+
+
+def _compatibility_error(identity: JsonObject, *, mutable: bool) -> str | None:
+    from agentsorch.execution.adapters import (
+        CoderAdapterError,
+        LIFECYCLE_EXECUTION_PERMISSIONS,
+        ResolvedLifecyclePermissions,
+        get_coder_adapter,
+        require_lifecycle_adapter_compatibility,
+    )
+
+    try:
+        permissions = identity["permissions"]
+        grants = tuple(item for item in LIFECYCLE_EXECUTION_PERMISSIONS if permissions[item])
+        denials = tuple(item for item in LIFECYCLE_EXECUTION_PERMISSIONS if not permissions[item])
+        expected_sandbox = "workspace-write" if mutable else "read-only"
+        if identity["options"]["sandbox"] != expected_sandbox:
+            raise ValueError("sandbox is incompatible with the lifecycle stage")
+        if permissions["workspace_write"] != mutable or (
+            mutable and not permissions["workspace_read"]
+        ):
+            raise ValueError("workspace permissions are incompatible with the lifecycle stage")
+        adapter = get_coder_adapter(identity["adapter"])
+        compatibility = require_lifecycle_adapter_compatibility(
+            adapter, ResolvedLifecyclePermissions(grants, denials)
+        )
+        if identity["compatibility_profile"] != compatibility.profile:
+            raise ValueError("compatibility profile differs from the registered adapter")
+    except (KeyError, CoderAdapterError, ValueError) as exc:
+        return str(exc)
+    return None
+
+
+def _load_reviewed_evidence(
+    path: Path | None, schema: JsonObject, manifest: JsonObject
+) -> tuple[JsonObject, str]:
+    if path is None:
+        raise ValueError("supply the independently reviewed host evidence")
+    raw = path.read_bytes()
+    digest = "sha256:" + hashlib.sha256(raw).hexdigest()
+    if digest not in manifest["evidence_refs"]:
+        raise ValueError("evidence SHA-256 is outside the freeze")
+    evidence = _read_json(raw)
+    _validate(evidence, {"$defs": schema["$defs"], "$ref": "#/$defs/reviewed_evidence"})
+    if evidence["host"] != socket.gethostname():
+        raise ValueError("reviewed evidence belongs to a different host")
+    if any(evidence[key] != manifest[key] for key in ("agentsorch_revision", "target_baseline")):
+        raise ValueError("reviewed evidence belongs to different source revisions")
+    stages = tuple(evidence["stages"].values())
+    execution_ids = {stage["execution_id"] for stage in stages}
+    receipt_refs = {evidence["direct"]["receipt_ref"], *(stage["receipt_ref"] for stage in stages)}
+    if len(execution_ids) != len(stages) or len(receipt_refs) != len(stages) + 1:
+        raise ValueError("observed executions and receipts must be independent per stage")
+    if datetime.fromisoformat(evidence["observed_at"]) > datetime.fromisoformat(
+        manifest["frozen_at"]
+    ):
+        raise ValueError("evidence was observed after the freeze")
+    return evidence, digest
+
+
+def _read_audit_file(directory: Path, path: Path, digest: str) -> JsonObject:
+    path = path.resolve(strict=True)
+    if not path.is_relative_to(directory) or not path.is_file():
+        raise ValueError("audit artifact is outside the reviewed evidence directory")
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError("audit artifact SHA-256 differs from reviewed evidence")
+    return _read_json(raw)
+
+
+def _verified_process_receipt(
+    directory: Path | None,
+    observed: JsonObject,
+    *,
+    policy_ref: str,
+    binding_kind: str,
+    baseline: str,
+    mutable: bool,
+) -> bool:
+    from agentsorch.contracts import content_checksum
+    from agentsorch.execution.adapters import LIFECYCLE_EXECUTION_PERMISSIONS
+    from agentsorch.lifecycle.definitions import ExecutionContextEnvelope
+
+    if directory is None:
+        return False
+    try:
+        receipt_ref = Path(observed["receipt_ref"])
+        execution_id = observed["execution_id"]
+        if (
+            receipt_ref.is_absolute()
+            or ".." in receipt_ref.parts
+            or receipt_ref.parent.name != "receipts"
+            or receipt_ref.stem != execution_id
+            or receipt_ref.suffix != ".json"
+        ):
+            return False
+        run = directory / receipt_ref.parent.parent
+        receipt = _read_audit_file(directory, directory / receipt_ref, observed["receipt_sha256"])
+        raw_envelope = _read_audit_file(
+            directory, run / "executions" / receipt_ref.name, observed["envelope_sha256"]
+        )
+        result = _read_audit_file(
+            directory, run / "results" / receipt_ref.name, observed["result_sha256"]
+        )
+        envelope = ExecutionContextEnvelope.from_mapping(raw_envelope)
+        identity = observed["identity"]
+        process = result["outputs"]["process"]
+        return (
+            receipt["execution_id"] == envelope.execution_id == execution_id
+            and receipt["run_id"] == envelope.run_id
+            and receipt["envelope_checksum"] == envelope.checksum
+            and receipt["result_checksum"] == content_checksum(result)
+            and receipt["binding"]["id"] == observed["binding_ref"]
+            and receipt["binding"]["implementation_kind"] == binding_kind
+            and receipt["provenance"]["stage_instance_id"] == envelope.stage_instance_id
+            and envelope.provenance["policy_ref"] == policy_ref
+            and (envelope.schema_version == 5) == mutable
+            and (
+                not mutable or (envelope.base_revision == baseline and bool(envelope.isolation_ref))
+            )
+            and all(
+                envelope.effective_permissions.get(key, False) is identity["permissions"][key]
+                for key in LIFECYCLE_EXECUTION_PERMISSIONS
+            )
+            and result["status"] == process["terminal_status"] == "succeeded"
+            and type(process["exit_code"]) is int
+            and process["exit_code"] == 0
+            and process["timed_out"] is False
+            and process["executor_ref"] == identity["executor_id"]
+            and process["adapter_ref"] == identity["adapter"]
+        )
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError):
+        return False
+
+
+def _doctor_matches(identity: JsonObject, evidence: JsonObject) -> bool:
+    surface = ADAPTER_SURFACES.get(identity["adapter"])
+    if surface is None or identity["version"] != surface[1]:
+        return False
+    return any(
+        all(
+            record[observed] == identity[frozen]
+            for observed, frozen in (
+                ("executable_path", "executable_path"),
+                ("executable_sha256", "executable_sha256"),
+                ("installed_version", "version"),
+                ("compatibility_profile", "compatibility_profile"),
+                ("safe_prompt_transport", "prompt_transport"),
+            )
+        )
+        for record in evidence.get("doctor", ())
+    )
+
+
+@dataclass(frozen=True)
+class FreezeAudit:
+    """Carry independently checked freeze inputs into the per-stage audit."""
+
+    checks: tuple[Check, ...]
+    manifest: JsonObject
+    evidence: JsonObject
+    evidence_directory: Path | None = None
+
+
+def _executor_freeze_checks(
+    root: Path,
+    path: Path | None,
+    baseline: str,
+    *,
+    revision: str,
+    evidence_path: Path | None = None,
+) -> FreezeAudit:
+    gap: Readiness = "BENCHMARK_ONLY_GAP"
+    try:
+        if path is None:
+            raise ValueError("supply a reviewed v1 executor freeze manifest")
+        schema = _read_json((root / PRODUCT_GATE / "executor-freeze.schema.json").read_bytes())
+        manifest = _read_json(path.read_bytes())
+        _validate(manifest, schema)
+        if manifest["status"] == "FROZEN":
+            datetime.fromisoformat(manifest["frozen_at"])
+    except (OSError, ValueError) as exc:
+        return FreezeAudit((_check("executor_freeze_manifest", False, gap, str(exc)),), {}, {})
+
+    is_frozen = manifest["status"] == "FROZEN"
+    if not is_frozen:
+        detail = "valid DRAFT. Certification requires a reviewed FROZEN manifest"
+    else:
+        detail = f"valid v1 declaration of FROZEN: {path}"
+    checks = [_check("executor_freeze_manifest", is_frozen, gap, detail)]
+    identity = manifest.get("governed_developer", {})
+    if identity:
+        available, matching = _binary_identity(identity)
+        checks.extend(
+            (
+                _check(
+                    "selected_executor_executable_exists",
+                    available,
+                    gap,
+                    "selected executable is available"
+                    if available
+                    else "selected executable unavailable",
+                ),
+                _check(
+                    "selected_executor_executable_matches_freeze",
+                    matching,
+                    gap,
+                    "canonical path and SHA-256 match"
+                    if matching
+                    else "executable path or SHA-256 unverified",
+                ),
+            )
+        )
+    else:
+        matching = False
+    if not is_frozen:
+        return FreezeAudit(tuple(checks), manifest, {})
+
+    differences = _identity_differences(manifest)
+    checks.extend(
+        (
+            _check(
+                "developer_identity_comparable",
+                not differences,
+                gap,
+                f"direct/governed divergence: {', '.join(differences)}"
+                if differences
+                else "declared direct and governed controls agree, including documented treatment differences",
+            ),
+            _check(
+                "executor_freeze_revisions_match",
+                bool(
+                    revision
+                    and baseline
+                    and revision == manifest["agentsorch_revision"]
+                    and baseline == manifest["target_baseline"]
+                ),
+                gap,
+                "AgentsOrch HEAD and target ground-truth baseline must match the freeze",
+            ),
         )
     )
-    lifecycle_implementations = _process_lifecycle_executor_implementations(root)
-    from agentsorch.execution.adapters import get_coder_adapter
+    definition_error = _definition_error(root, identity, developer=True)
+    option_error = _option_error(identity, root) if definition_error is None else definition_error
+    compatibility_error = (
+        _compatibility_error(identity, mutable=True)
+        if definition_error is None
+        else definition_error
+    )
+    checks.extend(
+        (
+            _check(
+                "selected_executor_definition",
+                definition_error is None,
+                gap,
+                definition_error or "registered executor definition and adapter match",
+            ),
+            _check(
+                "selected_executor_model_options",
+                option_error is None,
+                gap,
+                option_error or "explicit provider/model and options match the definition",
+            ),
+            _check(
+                "selected_executor_lifecycle_adapter",
+                compatibility_error is None,
+                "FOUNDATION_BLOCKER" if definition_error is None else gap,
+                compatibility_error or "declared surface fits the registered adapter",
+            ),
+        )
+    )
 
-    codex_adapter = get_coder_adapter("codex-cli")
-    codex_mechanical_adapter = all(
-        callable(getattr(codex_adapter, method, None))
-        for method in ("build_lifecycle_invocation", "run")
+    try:
+        if revision != manifest["agentsorch_revision"] or baseline != manifest["target_baseline"]:
+            raise ValueError("freeze belongs to different source revisions")
+        evidence, detail = _load_reviewed_evidence(evidence_path, schema, manifest)
+    except (OSError, ValueError) as exc:
+        evidence, detail = {}, str(exc)
+    checks.append(_check("executor_reviewed_host_evidence", bool(evidence), gap, detail))
+    compatible = matching and compatibility_error is None and _doctor_matches(identity, evidence)
+    checks.append(
+        _check(
+            "selected_executor_governed_compatibility",
+            compatible,
+            gap,
+            "local binary matches reviewed version/profile and the governed adapter surface"
+            if compatible
+            else "local binary, certified surface and reviewed doctor evidence must agree",
+        )
     )
-    codex_compatibility = getattr(codex_adapter, "lifecycle_compatibility", None)
-    codex_governed_execution_supported = bool(
-        getattr(codex_compatibility, "governed_execution_supported", False)
-        and getattr(codex_compatibility, "project_configuration_isolated", False)
-        and getattr(codex_compatibility, "structured_output", False)
+    direct = evidence.get("direct", {})
+    direct_matches = bool(
+        direct
+        and direct["identity"] == manifest["direct_developer"]
+        and direct["mode"] == manifest["direct_baseline_mode"]
     )
-    process_executor_exists = bool(lifecycle_implementations)
-    codex_bridge_available = (
-        process_executor_exists
-        and codex_mechanical_adapter
-        and codex_governed_execution_supported
+    checks.append(
+        _check(
+            "direct_developer_observed",
+            direct_matches,
+            gap,
+            "reviewed direct smoke matches the freeze"
+            if direct_matches
+            else "missing or divergent direct smoke evidence",
+        )
     )
+    evidence_directory = evidence_path.resolve().parent if evidence_path and evidence else None
+    return FreezeAudit(tuple(checks), manifest, evidence, evidence_directory)
+
+
+def _stage_audits(
+    root: Path,
+    freeze: FreezeAudit | None = None,
+) -> tuple[tuple[StageAudit, ...], tuple[Check, ...]]:
+    _add_source_path(root)
+    from agentsorch.execution.lifecycle_process import ProcessBackedLifecycleExecutor
+    from agentsorch.lifecycle.configured import LifecycleConfigurationCatalog
+
+    manifest = freeze.manifest if freeze else {}
+    evidence = freeze.evidence if freeze else {}
+    pack = root / "docs" / "reference-packs" / "new-project-v1"
+    catalog = LifecycleConfigurationCatalog.from_reference_pack(
+        pack, executable_stage_refs=STAGE_IDS
+    )
+    for source, target in pairwise(STAGE_IDS):
+        if catalog.lifecycle.transition_for(source, "completed").target_stage_id != target:
+            raise ValueError(f"configured lifecycle transition mismatch: {source}->{target}")
 
     audits: list[StageAudit] = []
     checks: list[Check] = []
     for stage_id in STAGE_IDS:
         stage = catalog.lifecycle.stage(stage_id)
         policy = catalog.policy(stage.execution_policy_ref)
+        mutable = policy.mutable_execution is not None
         bindings = tuple(catalog.binding(ref) for ref in policy.eligible_binding_refs)
         capable = tuple(
-            binding
-            for binding in bindings
-            if set(policy.required_capabilities).issubset(binding.capabilities)
-        )
-        capable_non_fake = tuple(
-            binding.id for binding in capable if binding.implementation_kind != "fake_executor"
-        )
-        mutable = policy.mutable_execution is not None
-        runtime_fake_only = mutable and fake_type_enforced
-        fake_only = runtime_fake_only or not capable_non_fake
-        generic_seam = not mutable or mutable_external_seam
-        process_backed_bindings = tuple(
             binding.id
-            for binding in capable
-            if binding.implementation_kind == "executor"
-            and binding.availability_probe == "process-backed-coder"
+            for binding in bindings
+            if set(policy.required_capabilities) <= set(binding.capabilities)
+            and binding.implementation_kind != "fake_executor"
+            and (not mutable or binding.implementation_kind == "executor")
         )
-        real_process_executor = bool(process_backed_bindings) and process_executor_exists
-        real_codex = real_process_executor and codex_governed_execution_supported
-        blockers: list[str] = []
-        if not capable_non_fake:
-            blockers.append("no non-fake binding satisfies the policy capabilities")
-        if runtime_fake_only:
-            blockers.append("mutable runtime requires exact DeterministicMutableFake and fake binding")
-        if generic_seam and not process_backed_bindings:
-            blockers.append(
-                "no eligible binding declares the generic process-backed executor "
-                "for this stage"
+        method = "execute_in_workspace" if mutable else "execute"
+        boundary = "lifecycle-mutable-staging" if mutable else "lifecycle-read-only"
+        seam = bool(capable) and callable(getattr(ProcessBackedLifecycleExecutor, method, None))
+        expected_binding = manifest.get("governed_bindings", {}).get(stage_id)
+        observed = evidence.get("stages", {}).get(stage_id, {})
+        identity = observed.get("identity", {})
+        selected = None
+        if observed and set(observed["binding_availability"]) == set(policy.eligible_binding_refs):
+            selection = catalog.select_binding(policy, observed["binding_availability"])
+            if selection.binding:
+                selected = selection.binding.id
+        binding_verified = (
+            selected is not None
+            and selected == expected_binding
+            and selected == observed["binding_ref"]
+            and selected in capable
+        )
+        process_verified = (
+            seam
+            and binding_verified
+            and observed["execution_boundary"] == boundary
+            and _verified_process_receipt(
+                freeze.evidence_directory if freeze else None,
+                observed,
+                policy_ref=policy.id,
+                binding_kind=catalog.binding(observed["binding_ref"]).implementation_kind,
+                baseline=manifest.get("target_baseline", ""),
+                mutable=mutable,
             )
-        if not process_executor_exists:
-            blockers.append("no concrete process-backed LifecycleExecutor adapter is shipped")
-        elif not codex_mechanical_adapter:
-            blockers.append("Codex mechanical adapter cannot build and run an invocation")
-        elif not codex_governed_execution_supported:
-            blockers.append(
-                "Codex governed execution is unsupported because project configuration "
-                "isolation and capability enforcement are not certified"
+        )
+        failures: list[tuple[Readiness, str]] = []
+        if not seam:
+            failures.append(
+                ("FOUNDATION_BLOCKER", "no capable non-fake path to the lifecycle process seam")
             )
-        classification: Readiness = "READY" if real_codex else "FOUNDATION_BLOCKER"
+        if expected_binding is None:
+            failures.append(("BENCHMARK_ONLY_GAP", "frozen stage binding reference is missing"))
+        elif expected_binding not in capable:
+            failures.append(
+                ("BENCHMARK_ONLY_GAP", "frozen binding is ineligible for the stage policy")
+            )
+        if not process_verified:
+            failures.append(
+                (
+                    "FOUNDATION_BLOCKER",
+                    "reviewed process receipt for the binding selected by stage policy is missing or mismatched",
+                )
+            )
+        if process_verified:
+            definition_error = _definition_error(root, identity, developer=mutable)
+            compatibility_error = definition_error or _compatibility_error(
+                identity, mutable=mutable
+            )
+            option_error = definition_error or _option_error(identity, root)
+            if compatibility_error or option_error:
+                failures.append(("FOUNDATION_BLOCKER", compatibility_error or option_error or ""))
+            if not _binary_identity(identity)[1] or not _doctor_matches(identity, evidence):
+                failures.append(
+                    (
+                        "BENCHMARK_ONLY_GAP",
+                        "stage binary/version lacks matching reviewed host proof",
+                    )
+                )
+            if stage_id == "implementation" and identity != manifest.get("governed_developer"):
+                failures.append(
+                    (
+                        "BENCHMARK_ONLY_GAP",
+                        "observed governed Developer identity differs from the freeze",
+                    )
+                )
+
+        classification: Readiness
+        if any(kind == "FOUNDATION_BLOCKER" for kind, _ in failures):
+            classification = "FOUNDATION_BLOCKER"
+        elif failures:
+            classification = "BENCHMARK_ONLY_GAP"
+        else:
+            classification = "READY"
+        blockers = tuple(detail for _, detail in failures)
         audits.append(
             StageAudit(
                 stage=stage_id,
                 runtime_path=(
                     "ConfiguredLifecycleRuntime.advance -> execute_mutable_proposal"
                     if mutable
-                    else "ConfiguredLifecycleRuntime.advance -> "
-                    "GovernedExecutionRuntime.execute_lifecycle"
+                    else "ConfiguredLifecycleRuntime.advance -> GovernedExecutionRuntime.execute_lifecycle"
                 ),
-                executor_contract=(
-                    "exact DeterministicMutableFake + MutableCapabilities"
-                    if runtime_fake_only
-                    else (
-                        "LifecycleExecutor.execute_in_workspace("
-                        "ExecutionContextEnvelope, staging_workspace) -> ExecutionResult"
-                        if mutable
-                        else "LifecycleExecutor.execute(ExecutionContextEnvelope) -> ExecutionResult"
-                    )
-                ),
+                executor_contract=f"LifecycleExecutor.{method}(ExecutionContextEnvelope) -> ExecutionResult",
                 configured_bindings=tuple(
-                    f"{item.id}:{item.implementation_kind}" for item in bindings
+                    f"{binding.id}:{binding.implementation_kind}" for binding in bindings
                 ),
-                capable_non_fake_bindings=capable_non_fake,
-                fake_only=fake_only,
-                generic_lifecycle_executor_path_exists=generic_seam,
-                real_process_backed_executor_available=real_process_executor,
-                real_codex_runnable=real_codex,
+                capable_non_fake_bindings=capable,
+                fake_only=not capable,
+                generic_lifecycle_executor_path_exists=seam,
+                real_process_backed_executor_available=process_verified,
+                selected_binding_ref=selected,
+                selected_executor_id=identity.get("executor_id") if process_verified else None,
+                selected_executor_ready=not failures,
                 classification=classification,
-                blockers=tuple(blockers),
+                blockers=blockers,
             )
         )
-        seam_detail = (
+        checks.extend(
             (
-                f"{stage_id} reaches the generic governed mutable staging contract"
-                if mutable
-                else f"{stage_id} reaches the generic LifecycleExecutor contract; "
-                "A1 does not change its selected organization binding"
-            )
-            if generic_seam
-            else f"{stage_id} does not expose a generic LifecycleExecutor contract"
-        )
-        checks.append(
-            _check(
-                GENERIC_SEAM_CHECK_IDS[stage_id],
-                generic_seam,
-                "FOUNDATION_BLOCKER",
-                seam_detail,
-            )
-        )
-        process_detail = (
-            f"{stage_id} can select process-backed bindings: "
-            f"{', '.join(process_backed_bindings)}; implementations: "
-            f"{', '.join(lifecycle_implementations)}"
-            if real_process_executor
-            else f"{stage_id}: no selected process-backed LifecycleExecutor binding is available "
-            "on its path"
-        )
-        checks.append(
-            _check(
-                PROCESS_EXECUTOR_CHECK_IDS[stage_id],
-                real_process_executor,
-                "FOUNDATION_BLOCKER",
-                process_detail,
-            )
-        )
-        real_detail = (
-            f"{stage_id} has a real process-backed LifecycleExecutor wired to Codex"
-            if real_codex
-            else (
-                f"A2 BLOCKED_BY_EXECUTOR_CAPABILITY — {stage_id}: "
-                f"{'; '.join(blockers)}"
-            )
-        )
-        checks.append(
-            _check(
-                COGNITIVE_CHECK_IDS[stage_id],
-                real_codex,
-                "FOUNDATION_BLOCKER",
-                real_detail,
+                _check(
+                    GENERIC_SEAM_CHECK_IDS[stage_id],
+                    seam,
+                    "FOUNDATION_BLOCKER",
+                    f"{stage_id}: governed {'mutable staging' if mutable else 'read-only'} contract",
+                ),
+                _check(
+                    PROCESS_EXECUTOR_CHECK_IDS[stage_id],
+                    process_verified,
+                    "FOUNDATION_BLOCKER",
+                    f"{stage_id}: "
+                    + (
+                        f"reviewed process evidence for {selected}"
+                        if process_verified
+                        else "no matching reviewed process evidence on the selected path"
+                    ),
+                ),
+                _check(
+                    COGNITIVE_CHECK_IDS[stage_id],
+                    not failures,
+                    classification,
+                    "; ".join(blockers)
+                    if blockers
+                    else f"{stage_id}: reviewed executor path verified",
+                ),
             )
         )
 
-    no_fake_only = all(not item.fake_only for item in audits)
     checks.append(
         _check(
             "no_cognitive_stage_fake_only",
-            no_fake_only,
+            all(not audit.fake_only for audit in audits),
             "FOUNDATION_BLOCKER",
-            "all cognitive stages have a capable non-fake runtime path"
-            if no_fake_only
-            else "fake-only stages: "
-            + ", ".join(item.stage for item in audits if item.fake_only),
-        )
-    )
-    checks.append(
-        _check(
-            "real_process_backed_lifecycle_executor",
-            process_executor_exists,
-            "FOUNDATION_BLOCKER",
-            "generic A1 implementations: " + ", ".join(lifecycle_implementations)
-            if process_executor_exists
-            else "no concrete process-backed LifecycleExecutor implementation is shipped",
-        )
-    )
-    checks.append(
-        _check(
-            "real_codex_lifecycle_adapter",
-            codex_bridge_available,
-            "FOUNDATION_BLOCKER",
-            "concrete implementations: " + ", ".join(lifecycle_implementations)
-            if codex_bridge_available
-            else (
-                "CodexCliAdapter lacks certified project-configuration isolation "
-                "and capability enforcement"
-                if codex_mechanical_adapter
-                else "CodexCliAdapter cannot build a structured Envelope lifecycle invocation"
-            ),
+            "each cognitive stage needs a capable non-fake path",
         )
     )
     return tuple(audits), tuple(checks)
@@ -542,183 +882,62 @@ def run_preflight(
     *,
     agentsorch_repository: Path,
     target_repository: Path,
-    codex_model: str | None = None,
+    executor_freeze: Path | None = None,
+    reviewed_evidence: Path | None = None,
 ) -> PreflightReport:
-    """Inspect Product Gate readiness without executing any benchmark capability."""
+    """Inspect Product Gate readiness without launching processes or contacting providers."""
 
     root = agentsorch_repository.resolve()
     target = target_repository.resolve()
-    checks: list[Check] = []
-
-    target_is_git = _git_repository(target)
-    checks.append(
-        _check(
-            "neurotrack_repository_exists",
-            target_is_git,
-            "BENCHMARK_ONLY_GAP",
-            f"Git repository: {target}" if target_is_git else f"not a Git repository: {target}",
-        )
-    )
-
     ground_truth, ground_truth_detail = _ground_truth(root)
-    ground_truth_ok = ground_truth is not None
+    baseline = str(ground_truth.get("baseline", "")).strip() if ground_truth else ""
+    revision, repository_checks = _repository_checks(root, target, baseline)
+    checks = list(repository_checks)
     checks.append(
         _check(
             "ground_truth_exists",
-            ground_truth_ok,
+            ground_truth is not None,
             "BENCHMARK_ONLY_GAP",
             ground_truth_detail,
         )
     )
-    baseline = str(ground_truth.get("baseline", "")).strip() if ground_truth else ""
-    baseline_exists = False
-    if target_is_git and baseline:
-        baseline_exists = _git(target, "cat-file", "-e", f"{baseline}^{{commit}}").returncode == 0
-    checks.append(
-        _check(
-            "frozen_baseline_exists",
-            baseline_exists,
-            "BENCHMARK_ONLY_GAP",
-            f"baseline {baseline or '<missing>'} is present in target Git object database"
-            if baseline_exists
-            else f"baseline {baseline or '<missing>'} is unavailable",
-        )
-    )
-
-    clean = False
-    if _git_repository(root):
-        status = _git(root, "status", "--porcelain=v1", "--untracked-files=all")
-        clean = status.returncode == 0 and not status.stdout.strip()
-    checks.append(
-        _check(
-            "agentsorch_checkout_clean",
-            clean,
-            "BENCHMARK_ONLY_GAP",
-            f"checkout is {'clean' if clean else 'not clean'}: {root}",
-        )
-    )
-
     demand = root / "benchmarks" / "006" / "demand.txt"
-    demand_ok = demand.is_file() and bool(demand.read_text(encoding="utf-8").strip())
-    checks.append(
-        _check(
-            "benchmark_demand_exists",
-            demand_ok,
-            "BENCHMARK_ONLY_GAP",
-            str(demand),
-        )
-    )
-
-    coder_path = root / "src" / "agentsorch" / "defaults" / "executors" / "codex.json"
     try:
-        coder_raw = json.loads(coder_path.read_text(encoding="utf-8"))
-        command = str(coder_raw.get("command", "")).strip()
-    except (OSError, AttributeError, json.JSONDecodeError):
-        command = ""
-    executable = shutil.which(command) if command else None
-    checks.append(
-        _check(
-            "codex_executable_exists",
-            executable is not None,
-            "BENCHMARK_ONLY_GAP",
-            f"resolved {command!r} to {executable} without invoking it"
-            if executable
-            else f"unable to resolve Codex command {command!r}",
-        )
-    )
+        demand_ok = bool(demand.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        demand_ok = False
+    checks.append(_check("benchmark_demand_exists", demand_ok, "BENCHMARK_ONLY_GAP", str(demand)))
 
+    freeze = _executor_freeze_checks(
+        root, executor_freeze, baseline, revision=revision, evidence_path=reviewed_evidence
+    )
+    checks.extend(freeze.checks)
     try:
-        settings, setting_errors = _coder_settings(root, codex_model)
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
-        settings, setting_errors = {}, [str(exc)]
-    model_ok = bool(settings.get("model")) and not any(
-        error.startswith("model") for error in setting_errors
-    )
-    checks.append(
-        _check(
-            "codex_model_options_resolved",
-            model_ok,
-            "BENCHMARK_ONLY_GAP",
-            f"model={settings.get('model')!r}; reasoning_effort="
-            f"{settings.get('reasoning_effort')!r}"
-            if model_ok
-            else "; ".join(setting_errors),
-        )
-    )
-    settings_frozen = bool(settings) and not setting_errors
-    checks.append(
-        _check(
-            "developer_settings_frozen",
-            settings_frozen,
-            "BENCHMARK_ONLY_GAP",
-            json.dumps(settings, sort_keys=True)
-            if settings_frozen
-            else "; ".join(setting_errors),
-        )
-    )
-
-    checks.extend(_provider_checks(root))
-    try:
-        stages, stage_checks = _stage_audits(root)
-        lifecycle_ok = len(stages) == len(STAGE_IDS)
+        stages, stage_checks = _stage_audits(root, freeze)
         lifecycle_detail = "configured lifecycle loads through governed QA"
-    except Exception as exc:  # noqa: BLE001 - readiness must fail closed on contract errors
-        stages = ()
-        lifecycle_ok = False
-        lifecycle_detail = f"configured lifecycle cannot load through QA: {exc}"
-        stage_checks = tuple(
-            _check(
-                check_id,
-                False,
-                "FOUNDATION_BLOCKER",
-                f"{stage_id}: lifecycle audit unavailable: {exc}",
-            )
-            for stage_id in STAGE_IDS
-            for check_id in (
-                GENERIC_SEAM_CHECK_IDS[stage_id],
-                PROCESS_EXECUTOR_CHECK_IDS[stage_id],
-                COGNITIVE_CHECK_IDS[stage_id],
-            )
-        ) + (
-            _check(
-                "no_cognitive_stage_fake_only",
-                False,
-                "FOUNDATION_BLOCKER",
-                f"cannot prove non-fake cognitive paths: {exc}",
-            ),
-            _check(
-                "real_process_backed_lifecycle_executor",
-                False,
-                "FOUNDATION_BLOCKER",
-                f"cannot prove a real process-backed lifecycle executor: {exc}",
-            ),
-            _check(
-                "real_codex_lifecycle_adapter",
-                False,
-                "FOUNDATION_BLOCKER",
-                f"cannot prove a real Codex lifecycle adapter: {exc}",
-            ),
-        )
+    except Exception as exc:  # noqa: BLE001 - contract inspection must fail closed
+        stages, stage_checks = (), ()
+        lifecycle_detail = f"configured lifecycle audit unavailable: {exc}"
     checks.append(
         _check(
             "lifecycle_through_qa_exists",
-            lifecycle_ok,
+            len(stages) == len(STAGE_IDS),
             "FOUNDATION_BLOCKER",
             lifecycle_detail,
         )
     )
     checks.extend(stage_checks)
 
-    failures = [item for item in checks if not item.passed]
+    failures = [check for check in checks if not check.passed]
     overall: Readiness
-    if any(item.classification == "FOUNDATION_BLOCKER" for item in failures):
+    if any(check.classification == "FOUNDATION_BLOCKER" for check in failures):
         overall = "FOUNDATION_BLOCKER"
     elif failures:
         overall = "BENCHMARK_ONLY_GAP"
     else:
         overall = "READY"
     return PreflightReport(
-        schema_version=2,
+        schema_version=3,
         benchmark="006-product-gate",
         ready=not failures,
         overall_status=overall,
@@ -726,6 +945,7 @@ def run_preflight(
         target_repository=str(target),
         checks=tuple(checks),
         stages=stages,
+        retrieval_diagnostics=_provider_checks(root),
     )
 
 
@@ -746,19 +966,18 @@ def render_human(report: PreflightReport) -> str:
     lines.extend(("", "Stages:"))
     for stage in report.stages:
         lines.append(
-            f"  {stage.stage}: {stage.classification}; fake_only={str(stage.fake_only).lower()}; "
-            "generic_lifecycle_executor_path="
-            f"{str(stage.generic_lifecycle_executor_path_exists).lower()}; "
-            "real_process_backed_executor="
-            f"{str(stage.real_process_backed_executor_available).lower()}; "
-            f"real_codex={str(stage.real_codex_runnable).lower()}"
+            f"  {stage.stage}: {stage.classification}; binding={stage.selected_binding_ref}; "
+            f"executor={stage.selected_executor_id}; "
+            f"process_evidence={str(stage.real_process_backed_executor_available).lower()}"
         )
         for blocker in stage.blockers:
             lines.append(f"    blocker: {blocker}")
     return "\n".join(lines) + "\n"
 
 
-def _parser() -> argparse.ArgumentParser:
+def main(argv: list[str] | None = None) -> int:
+    """Run the preflight and return nonzero until every required check passes."""
+
     parser = argparse.ArgumentParser(
         description="Read-only readiness audit for Benchmark 006 Product Gate."
     )
@@ -770,21 +989,18 @@ def _parser() -> argparse.ArgumentParser:
         help="AgentsOrch checkout (defaults to the checkout containing this script)",
     )
     parser.add_argument(
-        "--codex-model",
-        help="Concrete model to freeze when the executor definition has no model default",
+        "--executor-freeze", type=Path, help="Product Gate executor freeze v1 manifest"
+    )
+    parser.add_argument(
+        "--reviewed-evidence", type=Path, help="Independently reviewed host evidence JSON"
     )
     parser.add_argument("--json", action="store_true", help="emit machine-readable JSON")
-    return parser
-
-
-def main(argv: list[str] | None = None) -> int:
-    """Run the preflight and return nonzero until every required check passes."""
-
-    args = _parser().parse_args(argv)
+    args = parser.parse_args(argv)
     report = run_preflight(
         agentsorch_repository=args.agentsorch_repository,
         target_repository=args.repository,
-        codex_model=args.codex_model,
+        executor_freeze=args.executor_freeze,
+        reviewed_evidence=args.reviewed_evidence,
     )
     if args.json:
         print(json.dumps(report.to_mapping(), indent=2, sort_keys=False))
