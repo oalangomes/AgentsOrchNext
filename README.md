@@ -257,6 +257,10 @@ measures separately:
 - Developer cost versus total governed lifecycle cost;
 - auditability and reproducibility.
 
+The [Benchmark 006 Product Gate preflight](benchmarks/006/product-gate/README.md)
+checks the frozen Developer identity, direct/governed comparability and
+reviewed execution evidence offline.
+
 A benchmark is a measurement gate, not a source of production rules. Repository,
 domain or benchmark-specific ranking hacks are explicitly outside the intended
 architecture.
